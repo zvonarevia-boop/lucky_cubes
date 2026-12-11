@@ -263,8 +263,8 @@ body[data-view="achievements"] .intro,body[data-view="achievements"] .profile-pa
 .frame-sample.blue-sample{background:linear-gradient(#e7f7ff,#c5e0ff) padding-box,linear-gradient(110deg,#2567a6,#b6f3ff,#346dc8) border-box;color:#174979}
 .frame-sample.neon-sample{background:linear-gradient(#1b1735,#1b1735) padding-box,linear-gradient(110deg,#ff58cf,#85fff3,#a273ff) border-box;color:#e8fffb;box-shadow:0 0 14px #bd6cffaa}
 /* При смене раздела проходит узкая световая полоска, без движения страницы. */
-.page-glint{position:fixed;top:-8vh;bottom:-8vh;left:0;width:clamp(75px,11vw,150px);z-index:1600;pointer-events:none;background:linear-gradient(90deg,transparent,#82c5d72d 24%,#fffbedaa 50%,#9ef2d746 76%,transparent);filter:drop-shadow(0 0 18px #b4ffe1);animation:page-light-sweep .9s ease-in-out both}
-@keyframes page-light-sweep{0%{opacity:0;transform:translateX(-20vw) skewX(-17deg)}24%{opacity:.9}76%{opacity:.9}100%{opacity:0;transform:translateX(120vw) skewX(-17deg)}}
+.page-glint{position:fixed;top:-8vh;bottom:-8vh;left:0;width:clamp(65px,9vw,115px);z-index:1600;pointer-events:none;background:linear-gradient(90deg,transparent,#82c5d710 24%,#fffbed38 50%,#9ef2d718 76%,transparent);filter:drop-shadow(0 0 10px #b4ffe133);animation:page-light-sweep 1.8s ease-in-out both}
+@keyframes page-light-sweep{0%{opacity:0;transform:translateX(-24vw) skewX(-34deg)}24%{opacity:.44}76%{opacity:.44}100%{opacity:0;transform:translateX(124vw) skewX(-34deg)}}
 /* Кубик в логотипе действительно меняет грань после подбрасывания. */
 .brand-die{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);align-items:center;justify-items:center;width:27px;height:27px;padding:5px;border-radius:6px;border:1px solid #d5efbc;background:linear-gradient(145deg,#fffef3,#cce4bd);box-shadow:inset 2px 2px 2px #fff,inset -2px -2px 4px #365b3d77,2px 3px 4px #061b1555}
 .brand-die i{width:4px;height:4px;visibility:hidden;border-radius:50%;background:#244a3b;box-shadow:inset 0 1px 1px #0b241d,0 1px #fff9}
@@ -740,7 +740,7 @@ function showPage(view,{scroll=true}={}){
   document.querySelector(".page-glint")?.remove();
   if(!reducedMotion.matches){
    const glint=document.createElement("span");glint.className="page-glint";glint.setAttribute("aria-hidden","true");document.body.append(glint);
-   glint.addEventListener("animationend",()=>glint.remove(),{once:true});setTimeout(()=>glint.remove(),1050);
+   glint.addEventListener("animationend",()=>glint.remove(),{once:true});setTimeout(()=>glint.remove(),1950);
   }
   if(view==="shop")requestAnimationFrame(()=>sizeSkinPreview());
  }
