@@ -140,11 +140,11 @@ function onResolved() {
   setStatus("Разнобой. Фейл!","Все шесть чисел разные: пропуск хода, +0 очков.","fail","×"); $("arena-caption").textContent="Нет ни одной пары — удача ждёт в следующем броске";
   
  }
- const scoreDone=updateStats(); renderHistory(); renderTable(); updateControls();
+ updateStats(); renderHistory(); renderTable(); updateControls();
  if(game.phase==="finished") {
   
-  settleSeries();saveBest();saveCompletedGame();const token=generation;
-  scoreDone.then(()=>{if(token===generation && game.phase==="finished" && !resultDismissed)showResult(true);});
+  settleSeries();saveBest();saveCompletedGame();
+  if(!resultDismissed)showResult(true);
  }
 }
 function randomDice() {

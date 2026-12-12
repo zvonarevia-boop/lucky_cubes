@@ -255,8 +255,8 @@ body[data-view="achievements"] .intro,body[data-view="achievements"] .profile-pa
 .frame-sample.blue-sample{background:linear-gradient(#e7f7ff,#c5e0ff) padding-box,linear-gradient(110deg,#2567a6,#b6f3ff,#346dc8) border-box;color:#174979}
 .frame-sample.neon-sample{background:linear-gradient(#1b1735,#1b1735) padding-box,linear-gradient(110deg,#ff58cf,#85fff3,#a273ff) border-box;color:#e8fffb;box-shadow:0 0 14px #bd6cffaa}
 /* При смене раздела проходит узкая световая полоска, без движения страницы. */
-.page-glint{position:fixed;top:-8vh;bottom:-8vh;left:0;width:clamp(65px,9vw,115px);z-index:1600;pointer-events:none;background:linear-gradient(90deg,transparent,#82c5d710 24%,#fffbed38 50%,#9ef2d718 76%,transparent);filter:drop-shadow(0 0 10px #b4ffe133);animation:page-light-sweep 4.5s linear both}
-@keyframes page-light-sweep{0%{opacity:0;transform:translateX(-24vw) skewX(-34deg)}24%{opacity:.44}76%{opacity:.44}100%{opacity:0;transform:translateX(124vw) skewX(-34deg)}}
+.page-glint{position:fixed;top:-12vh;bottom:-12vh;left:0;width:clamp(115px,17vw,250px);z-index:1600;pointer-events:none;isolation:isolate;mix-blend-mode:screen;background:linear-gradient(90deg,transparent 0%,#80dfff0c 22%,#fffcd528 47%,#fff8dc3b 52%,#a7fce318 69%,transparent 100%);filter:blur(8px) drop-shadow(0 0 24px #aaf8e524);animation:page-light-sweep 5.8s cubic-bezier(.36,.03,.64,.97) both}
+@keyframes page-light-sweep{0%{opacity:0;transform:translateX(-30vw) skewX(-34deg)}18%{opacity:.35}48%{opacity:.72}82%{opacity:.35}100%{opacity:0;transform:translateX(130vw) skewX(-34deg)}}
 /* Кубик в логотипе действительно меняет грань после подбрасывания. */
 .brand-die{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);align-items:center;justify-items:center;width:27px;height:27px;padding:5px;border-radius:6px;border:1px solid #d5efbc;background:linear-gradient(145deg,#fffef3,#cce4bd);box-shadow:inset 2px 2px 2px #fff,inset -2px -2px 4px #365b3d77,2px 3px 4px #061b1555}
 .brand-die i{width:4px;height:4px;visibility:hidden;border-radius:50%;background:#244a3b;box-shadow:inset 0 1px 1px #0b241d,0 1px #fff9}
@@ -291,7 +291,16 @@ body[data-view="guess"] .intro,body[data-view="guess"] .profile-panel,body[data-
 .guess-choices{display:flex;flex-wrap:wrap;gap:9px;margin:6px 0;min-height:44px}.guess-choices button{min-width:52px;min-height:52px;border:1px solid var(--line);border-radius:13px;background:var(--paper);color:var(--ink);font-weight:900;font-size:22px;transition:transform .25s,background .25s}.guess-choices button:hover:not(:disabled){transform:translateY(-4px);background:var(--lime);color:#193d30}.guess-choices button:disabled{opacity:.55}.guess-choices button.correct{border-color:#5f9e54;background:#d9f3a5;color:#26472a;opacity:1}.guess-choices button.wrong{border-color:#ba625f;background:#f9d9d3;color:#7a2c2d;opacity:1}
 #guess-result{min-height:24px;font-weight:750;color:var(--ink)}.guess-stats{display:flex;gap:25px;margin-top:18px;color:var(--muted);font-size:13px}.guess-stats b{color:var(--ink);font-size:19px}
 @media(max-width:600px){.page-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.guess-board{grid-template-columns:1fr}.guess-cube{width:140px}.guess-head{gap:12px}}
+.page-glint::before,.page-glint::after{content:"";position:absolute;inset:0;pointer-events:none}.page-glint::before{background:linear-gradient(90deg,transparent 35%,#fff8de4d 50%,transparent 65%);filter:blur(3px)}.page-glint::after{left:12%;right:12%;background:linear-gradient(90deg,transparent 30%,#b5f9f124 51%,transparent 72%);filter:blur(18px)}
 @media(prefers-reduced-motion:reduce){.guess-cube,.guess-choices button{transition:none!important}}
+/* Выбор после партии выделен, а мерцание остаётся позади карточки. */
+.result-card #result-title{margin-bottom:10px}
+.result-card .result-bank{background:linear-gradient(125deg,#e4f3d9,#f9f8df 65%,#e8f4e3);box-shadow:inset 0 1px 0 #fff,0 8px 26px #162c1b15}
+.result-card #result-withdraw,.result-card #result-replay-btn{min-height:54px;font-weight:800;letter-spacing:.1px}
+.result-card #result-withdraw{box-shadow:0 10px 24px #335e2c35,inset 0 1px 0 #ffffff35}
+.result-card #result-replay-btn{border:1px solid #8da78f;background:linear-gradient(150deg,#f9fdf5,#dcebd6)}
+:is([data-theme="dark"],[data-theme="black"],[data-theme="neon"],[data-theme="vip"]) .result-card .result-bank{background:linear-gradient(125deg,#253b34,#23332e);box-shadow:inset 0 1px 0 #ffffff18,0 8px 26px #071a161a}
+:is([data-theme="dark"],[data-theme="black"],[data-theme="neon"],[data-theme="vip"]) .result-card #result-replay-btn{background:linear-gradient(150deg,#304b3e,#263b35);color:var(--ink)}
 /* Мерцающий фон окна результата и отдельный красный крестик. */
 .celebration-dialog[open]::backdrop{background:radial-gradient(ellipse at 50% 30%,#234b45ed,#102721f5);backdrop-filter:blur(7px)}
 .celebration-dialog[open]::before{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 16% 21%,#fff9d6 0 2px,transparent 4px),radial-gradient(circle at 80% 16%,#c9f8d4 0 2px,transparent 5px),radial-gradient(circle at 12% 74%,#b4eaf3 0 2px,transparent 5px),radial-gradient(circle at 88% 73%,#ffe8a6 0 2px,transparent 5px),radial-gradient(circle at 49% 8%,#fff 0 1px,transparent 4px);animation:series-twinkle 3s ease-in-out infinite alternate}
@@ -302,6 +311,6 @@ body[data-view="guess"] .intro,body[data-view="guess"] .profile-panel,body[data-
 .result-close{position:absolute;right:13px;top:13px;z-index:4;display:grid;place-items:center;width:34px;height:34px;border:1px solid #e8a7a4;border-radius:10px;background:#ffe4e1;color:#a52d32;font-size:26px;line-height:1;cursor:pointer;transition:background .2s,transform .2s}
 .result-close:hover{background:#ffc9c5;transform:scale(1.08)}.result-close:focus-visible{outline:3px solid #e66868;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.celebration-dialog[open]::before,.result-card::before{animation:none!important}}
-.die-face{clip-path:none;border-radius:12%;overflow:hidden;backface-visibility:hidden;background-clip:padding-box;transform-origin:center center}
+.die-face{clip-path:none;border-radius:14%;overflow:hidden;backface-visibility:hidden;background-clip:padding-box;transform-origin:center center;box-shadow:inset 0 0 0 1px #ffffff80,inset -4px -5px 10px #10222125}
 .die-face::before,.die-face::after{border-radius:inherit}
-.die-face .pip{border-radius:50%;filter:blur(.12px)}
+.die-face .pip{border-radius:50%;filter:blur(.18px);box-shadow:inset 0 1px 2px #0006,inset 0 -1px 1px #ffffff4d}

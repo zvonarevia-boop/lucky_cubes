@@ -83,7 +83,7 @@ document.addEventListener("keydown",event=>{
  if(event.code!=="Space" || document.body.dataset.view!=="game" || event.repeat || event.altKey || event.ctrlKey || event.metaKey || document.querySelector("dialog[open]") || event.target.closest("input,select,textarea,button,[contenteditable]")) return;
  if(["ready","resolved"].includes(game.phase)) {event.preventDefault();roll();}
 });
-const GUESS_KEY="lucky-cubes.guess.v1",GUESS_FEE=500,GUESS_PRIZES={3:900,5:1800};
+const GUESS_KEY="lucky-cubes.guess.v1",GUESS_FEE=500,GUESS_PRIZES={3:1400,5:2600};
 const GUESS_KEYS=["subtitle","balance","mode","start","ready","choose","won","lost","withdraw","rounds","wins","need","pending","three","five","withdrawn"];
 const GUESS_COPY={
  ru:["Найди спрятанное число и забери приз.","Общий баланс","Сколько чисел?","Начать · $500","Выбери режим и начни попытку.","Выбери число","Верно! Приз: {prize}.","Не угадал. Было число {number}.","Вывести приз","попыток","побед","Не хватает $500 для попытки.","Приз ждёт вывода.","3 числа","5 чисел","Приз выведен в общий баланс."],
@@ -123,7 +123,7 @@ function renderGuess(){
  $("guess-eyebrow").textContent=prefs.language==="ru"?"НОВАЯ ИГРА":"NEW GAME";
  $("guess-subtitle").textContent=guessText("subtitle");$("guess-balance-label").textContent=guessText("balance");$("guess-balance").textContent="$"+format(wallet.balance);
  $("guess-mode-label").textContent=guessText("mode");$("guess-mode").value=String(mode);$("guess-mode").disabled=active||pending;
- $("guess-mode").options[0].textContent=guessText("three")+" · $500 → $900";$("guess-mode").options[1].textContent=guessText("five")+" · $500 → $1 800";
+ $("guess-mode").options[0].textContent=guessText("three")+" · $500 → $"+format(GUESS_PRIZES[3]);$("guess-mode").options[1].textContent=guessText("five")+" · $500 → $"+format(GUESS_PRIZES[5]);
  $("guess-start").textContent=guessText("start");$("guess-start").hidden=active||pending;$("guess-start").disabled=wallet.balance<GUESS_FEE;
  $("guess-info").textContent=active?guessText("choose"):pending?guessText("pending"):guessText("ready");
  $("guess-cube").textContent=q.phase==="won"||q.phase==="lost"?String(q.secret):"?";$("guess-cube").classList.toggle("revealed",q.phase==="won"||q.phase==="lost");
