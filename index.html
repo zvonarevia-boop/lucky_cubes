@@ -263,7 +263,7 @@ body[data-view="achievements"] .intro,body[data-view="achievements"] .profile-pa
 .frame-sample.blue-sample{background:linear-gradient(#e7f7ff,#c5e0ff) padding-box,linear-gradient(110deg,#2567a6,#b6f3ff,#346dc8) border-box;color:#174979}
 .frame-sample.neon-sample{background:linear-gradient(#1b1735,#1b1735) padding-box,linear-gradient(110deg,#ff58cf,#85fff3,#a273ff) border-box;color:#e8fffb;box-shadow:0 0 14px #bd6cffaa}
 /* При смене раздела проходит узкая световая полоска, без движения страницы. */
-.page-glint{position:fixed;top:-8vh;bottom:-8vh;left:0;width:clamp(65px,9vw,115px);z-index:1600;pointer-events:none;background:linear-gradient(90deg,transparent,#82c5d710 24%,#fffbed38 50%,#9ef2d718 76%,transparent);filter:drop-shadow(0 0 10px #b4ffe133);animation:page-light-sweep 1.8s ease-in-out both}
+.page-glint{position:fixed;top:-8vh;bottom:-8vh;left:0;width:clamp(65px,9vw,115px);z-index:1600;pointer-events:none;background:linear-gradient(90deg,transparent,#82c5d710 24%,#fffbed38 50%,#9ef2d718 76%,transparent);filter:drop-shadow(0 0 10px #b4ffe133);animation:page-light-sweep 3.2s ease-in-out both}
 @keyframes page-light-sweep{0%{opacity:0;transform:translateX(-24vw) skewX(-34deg)}24%{opacity:.44}76%{opacity:.44}100%{opacity:0;transform:translateX(124vw) skewX(-34deg)}}
 /* Кубик в логотипе действительно меняет грань после подбрасывания. */
 .brand-die{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);align-items:center;justify-items:center;width:27px;height:27px;padding:5px;border-radius:6px;border:1px solid #d5efbc;background:linear-gradient(145deg,#fffef3,#cce4bd);box-shadow:inset 2px 2px 2px #fff,inset -2px -2px 4px #365b3d77,2px 3px 4px #061b1555}
@@ -300,6 +300,16 @@ body[data-view="guess"] .intro,body[data-view="guess"] .profile-panel,body[data-
 #guess-result{min-height:24px;font-weight:750;color:var(--ink)}.guess-stats{display:flex;gap:25px;margin-top:18px;color:var(--muted);font-size:13px}.guess-stats b{color:var(--ink);font-size:19px}
 @media(max-width:600px){.page-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.guess-board{grid-template-columns:1fr}.guess-cube{width:140px}.guess-head{gap:12px}}
 @media(prefers-reduced-motion:reduce){.guess-cube,.guess-choices button{transition:none!important}}
+/* Мерцающий фон окна результата и отдельный красный крестик. */
+.celebration-dialog[open]::backdrop{background:radial-gradient(ellipse at 50% 30%,#234b45ed,#102721f5);backdrop-filter:blur(7px)}
+.celebration-dialog[open]::before{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 16% 21%,#fff9d6 0 2px,transparent 4px),radial-gradient(circle at 80% 16%,#c9f8d4 0 2px,transparent 5px),radial-gradient(circle at 12% 74%,#b4eaf3 0 2px,transparent 5px),radial-gradient(circle at 88% 73%,#ffe8a6 0 2px,transparent 5px),radial-gradient(circle at 49% 8%,#fff 0 1px,transparent 4px);animation:series-twinkle 3s ease-in-out infinite alternate}
+@keyframes series-twinkle{from{opacity:.18;transform:scale(.97)}to{opacity:.72;transform:scale(1.03)}}
+.result-card{overflow:hidden;padding-top:44px}
+.result-card::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(112deg,transparent 36%,#ffffff24 48%,transparent 60%);background-size:240% 100%;animation:series-card-shimmer 5s ease-in-out infinite}
+@keyframes series-card-shimmer{0%,20%{background-position:150% 0}65%,100%{background-position:-80% 0}}
+.result-close{position:absolute;right:13px;top:13px;z-index:4;display:grid;place-items:center;width:34px;height:34px;border:1px solid #e8a7a4;border-radius:10px;background:#ffe4e1;color:#a52d32;font-size:26px;line-height:1;cursor:pointer;transition:background .2s,transform .2s}
+.result-close:hover{background:#ffc9c5;transform:scale(1.08)}.result-close:focus-visible{outline:3px solid #e66868;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.celebration-dialog[open]::before,.result-card::before{animation:none!important}}
 </style>
 </head>
 <body data-view="game">
@@ -401,7 +411,7 @@ body[data-view="guess"] .intro,body[data-view="guess"] .profile-panel,body[data-
 <dialog class="modal" id="reset-dialog" aria-labelledby="reset-title"><h2 id="reset-title">Начать заново?</h2><p>Текущая партия завершится досрочно. Применится сравнение с прошлой партией серии: при меньшем результате банк серии сгорит. Плата за вход не возвращается.</p><button class="primary" id="confirm-reset-btn">Начать новую игру</button><button class="plain-btn" id="cancel-reset-btn">Продолжить эту партию</button></dialog>
 <dialog class="modal pause-modal" id="pause-dialog" aria-labelledby="pause-title"><p class="eyebrow" id="pause-eyebrow">LUCKY CUBES · ПАУЗА</p><h2 id="pause-title">Пауза</h2><p id="pause-description">Текущая партия сохраняется автоматически в этом браузере.</p><button class="primary" id="pause-resume" type="button">Продолжить</button><button class="plain-btn" id="pause-save" type="button">✦ Сохранить игру</button><button class="plain-btn" id="pause-settings" type="button">⚙ Настройки</button><p class="pause-message" id="pause-message" role="status" aria-live="polite"></p></dialog>
 <dialog class="modal settings-modal" id="settings-dialog" aria-labelledby="settings-title"><h2 id="settings-title">Настройки</h2><label for="language-select" id="language-label">Язык игры</label><select id="language-select"><option value="ru">Русский</option><option value="en">English</option><option value="zh">中文</option><option value="tt">Татарча</option><option value="pl">Polski</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="it">Italiano</option><option value="pt">Português</option><option value="tr">Türkçe</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="ar">العربية</option><option value="hi">हिन्दी</option></select><p id="settings-note">Выбранный язык сохраняется в этом браузере.</p><button class="primary" id="settings-close" type="button">Готово</button></dialog>
-<dialog class="celebration-dialog" id="result-dialog" aria-labelledby="result-title"><canvas id="fireworks" aria-hidden="true" hidden></canvas><div class="modal result-modal result-card"><div class="result-icon"><svg aria-hidden="true"><use href="#icon-cup"/></svg></div><p class="eyebrow">Все кубики брошены</p><h2 id="result-title">Хорошая партия!</h2><div class="result-number result-money"><span class="result-dollar" aria-hidden="true">$</span><span id="result-score">0</span></div><div class="result-label">ТВОЙ ИТОГОВЫЙ СЧЁТ</div><div class="new-record" id="new-record" hidden>✦ Новый личный рекорд</div><div class="result-stats"><div><strong id="result-combos">0</strong><span>ходов с комбо</span></div><div><strong id="result-fails">0</strong><span>пропусков хода</span></div></div><p class="result-saved" id="result-saved">Партия добавлена в историю результатов.</p><div class="result-bank"><span>Можно вывести</span><strong id="result-bank-value">$0</strong><p id="result-risk"></p></div><button class="primary cashout-btn" id="result-withdraw">Вывести</button><button class="plain-btn" id="result-replay-btn">Играть ещё · рискнуть</button><button class="plain-btn" id="close-result-btn">Посмотреть историю</button></div></dialog>
+<dialog class="celebration-dialog" id="result-dialog" aria-labelledby="result-title"><canvas id="fireworks" aria-hidden="true" hidden></canvas><div class="modal result-modal result-card"><button class="result-close" id="result-close-x" type="button" aria-label="Закрыть окно результата">×</button><div class="result-icon"><svg aria-hidden="true"><use href="#icon-cup"/></svg></div><p class="eyebrow">Все кубики брошены</p><h2 id="result-title">Хорошая партия!</h2><div class="result-number result-money"><span class="result-dollar" aria-hidden="true">$</span><span id="result-score">0</span></div><div class="result-label">ТВОЙ ИТОГОВЫЙ СЧЁТ</div><div class="new-record" id="new-record" hidden>✦ Новый личный рекорд</div><div class="result-stats"><div><strong id="result-combos">0</strong><span>ходов с комбо</span></div><div><strong id="result-fails">0</strong><span>пропусков хода</span></div></div><p class="result-saved" id="result-saved">Партия добавлена в историю результатов.</p><div class="result-bank"><span>Можно вывести</span><strong id="result-bank-value">$0</strong><p id="result-risk"></p></div><button class="primary cashout-btn" id="result-withdraw">Вывести</button><button class="plain-btn" id="result-replay-btn">Играть ещё · рискнуть</button><button class="plain-btn" id="close-result-btn">Посмотреть историю</button></div></dialog>
 <aside id="achievement-toast" class="achievement-toast" role="status" aria-live="polite" hidden></aside>
 <aside id="purchase-toast" class="purchase-toast" role="status" aria-live="polite" hidden><span class="purchase-toast-star" aria-hidden="true">✦</span><span id="purchase-toast-text"></span></aside>
 <script id="game-core">
@@ -740,7 +750,7 @@ function showPage(view,{scroll=true}={}){
   document.querySelector(".page-glint")?.remove();
   if(!reducedMotion.matches){
    const glint=document.createElement("span");glint.className="page-glint";glint.setAttribute("aria-hidden","true");document.body.append(glint);
-   glint.addEventListener("animationend",()=>glint.remove(),{once:true});setTimeout(()=>glint.remove(),1950);
+   glint.addEventListener("animationend",()=>glint.remove(),{once:true});setTimeout(()=>glint.remove(),3350);
   }
   if(view==="shop")requestAnimationFrame(()=>sizeSkinPreview());
  }
@@ -1610,10 +1620,10 @@ function showResult(celebrate=false) {
  $("result-combos").textContent=game.history.filter(e=>e.combo).length; $("result-fails").textContent=game.history.filter(e=>!e.combo).length;
  $("result-title").textContent=wallet.series.lost?"Банк серии сгорел":game.phase==="stopped"?"Партия остановлена":newRecord?"Вот это результат!":game.score>0?"Хорошая партия!":"Удача ещё улыбнётся!"; $("new-record").hidden=!newRecord;
  $("result-saved").textContent=archive.persistent?"Партия сохранена в истории результатов.":"Результат добавлен в историю этой сессии.";
- updateSeries();if(!$("result-dialog").open) $("result-dialog").showModal();$("result-dialog").append($("achievement-toast"));
+ updateSeries();if(!$("result-dialog").open) {$("result-dialog").showModal();startFireworks();}$("result-dialog").append($("achievement-toast"));
  if(celebrate && !finishCelebrated && !wallet.series.lost){
   finishCelebrated=true;$("result-dialog").classList.add("celebrating");
-  resultAnimator.to(0,{animate:false});resultAnimator.to(game.score,{animate:!reducedMotion.matches,duration:1400});startFireworks();
+  resultAnimator.to(0,{animate:false});resultAnimator.to(game.score,{animate:!reducedMotion.matches,duration:1400});
  } else resultAnimator.to(game.score,{animate:false});
 }
 function onResolved() {
@@ -1810,6 +1820,7 @@ $("result-withdraw").addEventListener("click",withdraw);
 $("series-withdraw").addEventListener("click",withdraw);
 $("series-replay").addEventListener("click",replay);
 $("result-btn").addEventListener("click",()=>showResult(false));
+$("result-close-x").addEventListener("click",()=>$("result-dialog").close());
 $("close-result-btn").addEventListener("click",()=>{$("result-dialog").close();showPage("achievements");$("results-section").scrollIntoView({behavior:reducedMotion.matches?"instant":"smooth",block:"start"});});
 $("result-dialog").addEventListener("close",()=>{document.body.append($("achievement-toast"));if(game.phase==="finished")resultDismissed=true;stopFireworks();resultAnimator.stop();$("result-dialog").classList.remove("celebrating");});
 function openSettings(){if($("pause-dialog").open)$("pause-dialog").close();$("settings-dialog").showModal();$("language-select").focus({preventScroll:true});}

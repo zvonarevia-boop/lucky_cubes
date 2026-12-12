@@ -16,7 +16,7 @@ function showPage(view,{scroll=true}={}){
   document.querySelector(".page-glint")?.remove();
   if(!reducedMotion.matches){
    const glint=document.createElement("span");glint.className="page-glint";glint.setAttribute("aria-hidden","true");document.body.append(glint);
-   glint.addEventListener("animationend",()=>glint.remove(),{once:true});setTimeout(()=>glint.remove(),1950);
+   glint.addEventListener("animationend",()=>glint.remove(),{once:true});setTimeout(()=>glint.remove(),3350);
   }
   if(view==="shop")requestAnimationFrame(()=>sizeSkinPreview());
  }

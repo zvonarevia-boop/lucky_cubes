@@ -13,6 +13,7 @@ $("result-withdraw").addEventListener("click",withdraw);
 $("series-withdraw").addEventListener("click",withdraw);
 $("series-replay").addEventListener("click",replay);
 $("result-btn").addEventListener("click",()=>showResult(false));
+$("result-close-x").addEventListener("click",()=>$("result-dialog").close());
 $("close-result-btn").addEventListener("click",()=>{$("result-dialog").close();showPage("achievements");$("results-section").scrollIntoView({behavior:reducedMotion.matches?"instant":"smooth",block:"start"});});
 $("result-dialog").addEventListener("close",()=>{document.body.append($("achievement-toast"));if(game.phase==="finished")resultDismissed=true;stopFireworks();resultAnimator.stop();$("result-dialog").classList.remove("celebrating");});
 function openSettings(){if($("pause-dialog").open)$("pause-dialog").close();$("settings-dialog").showModal();$("language-select").focus({preventScroll:true});}

@@ -121,10 +121,10 @@ function showResult(celebrate=false) {
  $("result-combos").textContent=game.history.filter(e=>e.combo).length; $("result-fails").textContent=game.history.filter(e=>!e.combo).length;
  $("result-title").textContent=wallet.series.lost?"Банк серии сгорел":game.phase==="stopped"?"Партия остановлена":newRecord?"Вот это результат!":game.score>0?"Хорошая партия!":"Удача ещё улыбнётся!"; $("new-record").hidden=!newRecord;
  $("result-saved").textContent=archive.persistent?"Партия сохранена в истории результатов.":"Результат добавлен в историю этой сессии.";
- updateSeries();if(!$("result-dialog").open) $("result-dialog").showModal();$("result-dialog").append($("achievement-toast"));
+ updateSeries();if(!$("result-dialog").open) {$("result-dialog").showModal();startFireworks();}$("result-dialog").append($("achievement-toast"));
  if(celebrate && !finishCelebrated && !wallet.series.lost){
   finishCelebrated=true;$("result-dialog").classList.add("celebrating");
-  resultAnimator.to(0,{animate:false});resultAnimator.to(game.score,{animate:!reducedMotion.matches,duration:1400});startFireworks();
+  resultAnimator.to(0,{animate:false});resultAnimator.to(game.score,{animate:!reducedMotion.matches,duration:1400});
  } else resultAnimator.to(game.score,{animate:false});
 }
 function onResolved() {
