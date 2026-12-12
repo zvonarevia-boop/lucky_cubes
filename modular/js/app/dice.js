@@ -73,37 +73,33 @@ function animateDice(values,opening=false) {
  if(reducedMotion.matches || typeof diceElements[0].animate!=="function") return Promise.resolve();
  sizeDice();const skin=wallet.profile.skin,decorations=[],rollGeneration=generation;
  diceElements.forEach((die,i)=>{
-  const duration=(opening?2700:1510)+Math.random()*110, delay=i*(opening?72:38), lift=32+Math.random()*18, drift=(Math.random()-.5)*12;
-  const spinX=360*(opening?1:2+Math.floor(Math.random()*2)), spinY=360*(opening?1:2+Math.floor(Math.random()*2)), spinZ=360*(Math.random()<.5?1:-1);
-  const options={duration,delay,fill:"both",easing:opening?"cubic-bezier(.32,.08,.28,1)":"cubic-bezier(.36,.03,.22,1)"};
+  const duration=(opening?3100:1950)+Math.random()*90, delay=i*(opening?65:35), lift=28+Math.random()*12, drift=(Math.random()-.5)*8;
+  const spinX=360*(opening?1:2), spinY=360*(opening?1:2), spinZ=360*(Math.random()<.5?1:-1);
+  const options={duration,delay,fill:"both",easing:opening?"cubic-bezier(.28,.08,.32,1)":"cubic-bezier(.28,.1,.25,1)"};
   const rotation=[{offset:0,transform:die.style.transform},...[.22,.50,.66,.80,.92,1].map((offset,j)=>{
-   const fraction=[.34,.73,.90,.97,1.003,1][j];
+   const fraction=[.32,.68,.86,.95,.99,1][j];
    return {offset,transform:cubeTransform(values[i],tilts[i],spinX*fraction,spinY*fraction,spinZ*fraction)};
   })];
   const regularFlight=[
-   {offset:0,transform:"translate3d(0,0,0)",easing:"cubic-bezier(.15,.55,.45,1)"},
-   {offset:.22,transform:`translate3d(${-drift}px,${-lift}px,0)`,easing:"cubic-bezier(.55,0,.85,.5)"},
-   {offset:.50,transform:`translate3d(${drift*.5}px,0,0)`,easing:"ease-out"},
-   {offset:.66,transform:`translate3d(${drift}px,${-lift*.32}px,0)`,easing:"ease-in"},
-   {offset:.80,transform:`translate3d(${drift*.6}px,0,0)`,easing:"ease-out"},
-   {offset:.87,transform:`translate3d(${drift*.3}px,${-lift*.08}px,0)`,easing:"ease-in"},
-   {offset:.94,transform:"translate3d(0,0,0)"},
+   {offset:0,transform:"translate3d(0,0,0)",easing:"ease-out"},
+   {offset:.32,transform:`translate3d(${-drift}px,${-lift}px,0)`,easing:"ease-in-out"},
+   {offset:.70,transform:`translate3d(${drift}px,1px,0)`,easing:"ease-out"},
+   {offset:.86,transform:`translate3d(${drift*.3}px,${-lift*.12}px,0)`,easing:"ease-in-out"},
    {offset:1,transform:"translate3d(0,0,0)"}
   ];
   const drop=Math.min(window.innerHeight*.7,620);
   const flight=opening?[
-   {offset:0,transform:`translate3d(${(i-2.5)*7}px,${-drop-i*12}px,0) scale(.84)`,easing:"cubic-bezier(.36,.03,.65,.55)"},
-   {offset:.42,transform:`translate3d(${drift*.55}px,${-lift*1.6}px,0) scale(.96)`,easing:"cubic-bezier(.3,.5,.52,1)"},
-   {offset:.72,transform:"translate3d(0,2px,0) scale(1)",easing:"cubic-bezier(.23,.72,.4,1)"},
-   {offset:.86,transform:`translate3d(0,${-lift*.09}px,0) scale(1.008)`,easing:"ease-in-out"},
-   {offset:.95,transform:"translate3d(0,1px,0) scale(.998)",easing:"ease-out"},
+   {offset:0,transform:`translate3d(${(i-2.5)*7}px,${-drop-i*12}px,0) scale(.88)`,easing:"cubic-bezier(.32,.04,.62,.56)"},
+   {offset:.45,transform:`translate3d(${drift*.55}px,${-lift*1.4}px,0) scale(.97)`,easing:"cubic-bezier(.3,.5,.5,1)"},
+   {offset:.76,transform:"translate3d(0,1px,0) scale(1)",easing:"ease-out"},
+   {offset:.90,transform:`translate3d(0,${-lift*.06}px,0) scale(1.004)`,easing:"ease-in-out"},
    {offset:1,transform:"translate3d(0,0,0) scale(1)"}
   ]:regularFlight;
   const shadows=opening?[
    {offset:0,opacity:0,filter:"blur(9px)",transform:"scale(1.5)"},
-   {offset:.42,opacity:.08,filter:"blur(7px)",transform:"scale(1.3)"},
-   {offset:.72,opacity:.29,filter:"blur(2px)",transform:"scale(.96)"},
-   {offset:.86,opacity:.22,filter:"blur(4px)",transform:"scale(1.05)"},
+   {offset:.45,opacity:.08,filter:"blur(7px)",transform:"scale(1.3)"},
+   {offset:.76,opacity:.29,filter:"blur(2px)",transform:"scale(.96)"},
+   {offset:.90,opacity:.22,filter:"blur(4px)",transform:"scale(1.05)"},
    {offset:1,opacity:.27,filter:"blur(3px)",transform:"scale(1)"}
   ]:[
    {offset:0,opacity:opening?0:.27,filter:"blur(3px)",transform:"scale(1)"},
@@ -119,7 +115,7 @@ function animateDice(values,opening=false) {
   if(opening)setTimeout(()=>{
    if(rollGeneration!==generation)return;
    const dust=document.createElement("span");dust.className="landing-dust";dust.setAttribute("aria-hidden","true");diceWrappers[i].querySelector(".die-stage").append(dust);setTimeout(()=>dust.remove(),700);
-  },delay+duration*.72);
+  },delay+duration*.76);
  });
  return Promise.all(activeAnimations.map(animation=>animation.finished.catch(()=>{}))).finally(()=>{if(rollGeneration!==generation)decorations.forEach(effect=>effect.remove());else setTimeout(()=>decorations.forEach(effect=>effect.remove()),900);});
 }
