@@ -71,13 +71,13 @@ function closeIntro(focusGame=false){
  const splash=$("intro-splash");if(splash.hidden||splash.classList.contains("out"))return;
  clearTimeout(introTimer);splash.classList.add("out");document.querySelector("main").inert=!wallet.starterClaimed;
  if(!wallet.starterClaimed){const chest=$("gift-chest");chest.classList.add("entering");setTimeout(()=>chest.classList.remove("entering"),1300);}
- setTimeout(()=>{splash.hidden=true;splash.classList.remove("out");},330);
+ setTimeout(()=>{splash.hidden=true;splash.classList.remove("out");},240);
  if(focusGame)$(wallet.starterClaimed?"roll-btn":"gift-chest").focus({preventScroll:true});
 }
 function startIntro(){
  if(reducedMotion.matches){document.querySelector("main").inert=!wallet.starterClaimed;if(!wallet.starterClaimed)$("gift-chest").focus({preventScroll:true});return;}
  $("intro-splash").hidden=false;document.querySelector("main").inert=true;
- $("intro-splash").focus({preventScroll:true});introTimer=setTimeout(()=>closeIntro(true),3200);
+ $("intro-splash").focus({preventScroll:true});introTimer=setTimeout(()=>closeIntro(true),2300);
 }
 document.addEventListener("keydown",event=>{
  if(event.code!=="Space" || document.body.dataset.view!=="game" || event.repeat || event.altKey || event.ctrlKey || event.metaKey || document.querySelector("dialog[open]") || event.target.closest("input,select,textarea,button,[contenteditable]")) return;
@@ -145,11 +145,22 @@ function startGuess(){
  guessState.roundId=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);guessState.rounds++;
  saveGuess();updateWallet(false);renderGuess();$("guess-choices").querySelector("button")?.focus({preventScroll:true});
 }
+function celebrateGuess(){
+ if(reducedMotion.matches)return;
+ $("guess-board").querySelector(".guess-victory")?.remove();
+ const burst=document.createElement("div");burst.className="guess-victory";burst.setAttribute("aria-hidden","true");
+ for(let i=0;i<24;i++){
+  const spark=document.createElement("i"),angle=i*Math.PI*2/24,speed=110+(i%4)*19;
+  spark.style.setProperty("--gx",Math.cos(angle)*speed+"px");spark.style.setProperty("--gy",Math.sin(angle)*speed+"px");spark.style.setProperty("--gd",i%5*60+"ms");spark.style.setProperty("--gc",["#ffe797","#9af6d5","#fca8cb","#b9d1ff"][i%4]);burst.append(spark);
+ }
+ $("guess-board").append(burst);$("guess-cube").classList.remove("victory");void $("guess-cube").offsetWidth;$("guess-cube").classList.add("victory");
+ setTimeout(()=>{burst.remove();$("guess-cube").classList.remove("victory");},2900);
+}
 function chooseGuess(number){
  if(guessState.phase!=="choosing"||!Number.isInteger(number)||number<1||number>guessState.mode)return;
  guessState.selected=number;guessState.phase=number===guessState.secret?"won":"lost";
  if(guessState.phase==="won")guessState.wins++;
- saveGuess();renderGuess();$(guessState.phase==="won"?"guess-withdraw":"guess-start").focus({preventScroll:true});
+ saveGuess();renderGuess();if(guessState.phase==="won")celebrateGuess();$(guessState.phase==="won"?"guess-withdraw":"guess-start").focus({preventScroll:true});
 }
 function withdrawGuess(){
  if(guessState.phase!=="won")return;

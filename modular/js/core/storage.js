@@ -4,7 +4,7 @@ const RESULTS_LIMIT = 50;
 function validResult(value) {
  if(!value || typeof value!=="object" || typeof value.id!=="string" || !value.id || value.id.length>100) return null;
  const {total,score,combos,fails,finishedAt}=value;
- if(![5,10,15].includes(total) || !Number.isSafeInteger(score) || score<0 || score>total*16000 || score%5!==0) return null;
+ if(![5,10,15].includes(total) || !Number.isSafeInteger(score) || score<0 || score>total*16000) return null;
  if(!Number.isInteger(combos) || !Number.isInteger(fails) || combos<0 || fails<0 || (value.stopped===true?combos+fails>total:combos+fails!==total) || score<combos*95 || score>combos*16000) return null;
  if(typeof finishedAt!=="string" || !Number.isFinite(Date.parse(finishedAt))) return null;
  return {id:value.id,finishedAt:new Date(finishedAt).toISOString(),total,score,combos,fails,record:value.record===true,stopped:value.stopped===true,entryFee:Number.isSafeInteger(value.entryFee)&&value.entryFee>=0?value.entryFee:0};
@@ -35,11 +35,11 @@ class ResultsArchive {
   return entry;
  }
 }
-const ENTRY_FEES={5:3500,10:7000};
+const ENTRY_FEES={5:3500,10:7000,15:10000};
 const STARTER_GIFT=5000;
 const validDice=dice=>Array.isArray(dice)&&dice.length===6&&dice.every(v=>Number.isInteger(v)&&v>=1&&v<=6);
 function validGameSnapshot(s,series){
- if(!s||series.phase!=="playing"||![5,10].includes(s.total)||s.total!==series.total||!["rolling","choosing","resolved"].includes(s.phase)||!Array.isArray(s.history)||s.history.length>=s.total)return null;
+ if(!s||series.phase!=="playing"||![5,10,15].includes(s.total)||s.total!==series.total||!["rolling","choosing","resolved"].includes(s.phase)||!Array.isArray(s.history)||s.history.length>=s.total)return null;
  if(!Number.isInteger(s.turn)||s.turn!==s.history.length+(s.phase==="resolved"?0:1)||!Number.isSafeInteger(s.score)||s.score<0||s.score>30000*s.total)return null;
  if(![0,ENTRY_FEES[s.total]].includes(s.entryFee)||!Array.isArray(s.dice)||!(s.dice.length===0||validDice(s.dice))||((s.phase==="choosing"||s.phase==="resolved")&&!validDice(s.dice)))return null;
  if(s.pendingDice!==null&&s.pendingDice!==undefined&&!validDice(s.pendingDice))return null;
@@ -60,7 +60,7 @@ class GameWallet {
   this.series={phase:"idle",bank:0,previous:null,roundScore:0,total:5,lost:false,rounds:0};
   this.profile={nickname:"Игрок",badge:"dice",badges:["dice"],combos:[],themes:["light","dark"],frame:"basic",frames:["basic"],skin:"classic",skins:["classic"],abilities:{}};
   try {const raw=storage?.getItem(this.key);if(raw!==null && raw!==undefined){const value=JSON.parse(raw);this.balance=Number.isSafeInteger(value.balance)&&value.balance>=0?value.balance:0;this.starterClaimed=value.starterClaimed!==false;
-   const q=value.series;if(q&&["idle","playing","settled"].includes(q.phase)&&[5,10].includes(q.total)&&Number.isSafeInteger(q.bank)&&q.bank>=0&&Number.isSafeInteger(q.roundScore)&&q.roundScore>=0&&(q.previous===null||Number.isSafeInteger(q.previous)&&q.previous>=0))this.series={...this.series,...q};
+   const q=value.series;if(q&&["idle","playing","settled"].includes(q.phase)&&[5,10,15].includes(q.total)&&Number.isSafeInteger(q.bank)&&q.bank>=0&&Number.isSafeInteger(q.roundScore)&&q.roundScore>=0&&(q.previous===null||Number.isSafeInteger(q.previous)&&q.previous>=0))this.series={...this.series,...q};
    const p=value.profile;if(p&&typeof p==="object"){
     const badges=Array.isArray(p.badges)?["dice",...p.badges.filter(id=>BADGES.some(b=>b.id===id))]:["dice"];
     this.profile.badges=[...new Set(badges)];
@@ -103,7 +103,7 @@ class GameWallet {
  spend(amount){if(!Number.isSafeInteger(amount)||amount<0||this.balance<amount)return false;this.balance-=amount;this.save();return true;}
  claimGuess(amount,id){if(!Number.isSafeInteger(amount)||amount<=0||typeof id!=="string"||!id||this.guessClaims.includes(id)||!Number.isSafeInteger(this.balance+amount))return false;this.balance+=amount;this.guessClaims.push(id);this.guessClaims=this.guessClaims.slice(-50);this.save();return true;}
  begin(total,carry=false){
-  if(![5,10].includes(total)||this.series.phase==="playing")return false;
+  if(![5,10,15].includes(total)||this.series.phase==="playing")return false;
   if(carry){if(this.series.phase!=="settled"||this.series.bank<=0||this.series.lost||total!==this.series.total)return false;this.series.phase="playing";this.series.roundScore=0;}
   else {if(this.series.bank>0||this.balance<ENTRY_FEES[total])return false;this.balance-=ENTRY_FEES[total];this.series={phase:"playing",bank:0,previous:null,roundScore:0,total,lost:false,rounds:0};}
   this.save();return true;

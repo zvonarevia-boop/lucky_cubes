@@ -76,8 +76,8 @@ function animateDice(values,opening=false) {
   const duration=(opening?3100:1950)+Math.random()*90, delay=i*(opening?65:35), lift=28+Math.random()*12, drift=(Math.random()-.5)*8;
   const spinX=360*(opening?1:2), spinY=360*(opening?1:2), spinZ=360*(Math.random()<.5?1:-1);
   const options={duration,delay,fill:"both",easing:opening?"cubic-bezier(.28,.08,.32,1)":"cubic-bezier(.28,.1,.25,1)"};
-  const rotation=[{offset:0,transform:die.style.transform},...[.22,.50,.66,.80,.92,1].map((offset,j)=>{
-   const fraction=[.32,.68,.86,.95,.99,1][j];
+  const rotation=[{offset:0,transform:die.style.transform},...[.22,.50,.66,.80,.92,1].map((offset)=>{
+   const fraction=offset;
    return {offset,transform:cubeTransform(values[i],tilts[i],spinX*fraction,spinY*fraction,spinZ*fraction)};
   })];
   const regularFlight=[
@@ -110,7 +110,7 @@ function animateDice(values,opening=false) {
    {offset:.87,opacity:.23,filter:"blur(4px)",transform:"scale(1.05)"},
    {offset:1,opacity:.27,filter:"blur(3px)",transform:"scale(1)"}
   ];
-  activeAnimations.push(die.animate(rotation,options),diceMotion[i].animate(flight,options),diceShadows[i].animate(shadows,options));
+  activeAnimations.push(die.animate(rotation,{...options,easing:"linear"}),diceMotion[i].animate(flight,options),diceShadows[i].animate(shadows,options));
   decorations.push(...emitSkinEffects(diceWrappers[i].querySelector(".die-stage"),skin,duration,delay));
   if(opening)setTimeout(()=>{
    if(rollGeneration!==generation)return;

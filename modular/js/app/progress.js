@@ -7,7 +7,7 @@ function updateSeries(){
  $("result-risk").textContent=q.lost?"Банк серии сгорел. Общий баланс не затронут.":q.phase==="idle"?"Выигрыш выведен в общий баланс.":`Играть ещё бесплатно: набери минимум $${format(q.previous||0)}, чтобы сохранить банк.`;
  $("result-withdraw").disabled=q.phase!=="settled"||q.bank<=0;
  $("result-withdraw").textContent=q.phase==="idle"?"Выведено":"Вывести $"+format(q.bank);
- $("result-replay-btn").textContent=q.phase==="settled"&&q.bank>0?"Играть ещё · рискнуть банком":"Новая серия · платный вход";
+ $("result-replay-btn").textContent=q.phase==="settled"&&q.bank>0?"Продолжить серию · рискнуть банком":"Новая серия · платный вход";
 }
 function animateBalanceGain(amount,from,count=5){
  const target=$("wallet-anchor"),to=target.getBoundingClientRect();
