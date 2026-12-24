@@ -262,9 +262,6 @@ body[data-view="achievements"] .intro,body[data-view="achievements"] .profile-pa
 .frame-sample.gold-sample{background:linear-gradient(#fff5d5,#e8d095) padding-box,linear-gradient(110deg,#9f661e,#fff4a8,#c78723) border-box;color:#5a3914}
 .frame-sample.blue-sample{background:linear-gradient(#e7f7ff,#c5e0ff) padding-box,linear-gradient(110deg,#2567a6,#b6f3ff,#346dc8) border-box;color:#174979}
 .frame-sample.neon-sample{background:linear-gradient(#1b1735,#1b1735) padding-box,linear-gradient(110deg,#ff58cf,#85fff3,#a273ff) border-box;color:#e8fffb;box-shadow:0 0 14px #bd6cffaa}
-/* При смене раздела проходит узкая световая полоска, без движения страницы. */
-.page-glint{position:fixed;top:-12vh;bottom:-12vh;left:0;width:clamp(115px,17vw,250px);z-index:1600;pointer-events:none;isolation:isolate;mix-blend-mode:screen;background:linear-gradient(90deg,transparent 0%,#80dfff0c 22%,#fffcd528 47%,#fff8dc3b 52%,#a7fce318 69%,transparent 100%);filter:blur(8px) drop-shadow(0 0 24px #aaf8e524);animation:page-light-sweep 3.2s cubic-bezier(.36,.03,.64,.97) both}
-@keyframes page-light-sweep{0%{opacity:0;transform:translateX(-30vw) skewX(-34deg)}18%{opacity:.35}48%{opacity:.72}82%{opacity:.35}100%{opacity:0;transform:translateX(130vw) skewX(-34deg)}}
 /* Кубик в логотипе действительно меняет грань после подбрасывания. */
 .brand-die{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);align-items:center;justify-items:center;width:27px;height:27px;padding:5px;border-radius:6px;border:1px solid #d5efbc;background:linear-gradient(145deg,#fffef3,#cce4bd);box-shadow:inset 2px 2px 2px #fff,inset -2px -2px 4px #365b3d77,2px 3px 4px #061b1555}
 .brand-die i{width:4px;height:4px;visibility:hidden;border-radius:50%;background:#244a3b;box-shadow:inset 0 1px 1px #0b241d,0 1px #fff9}
@@ -278,7 +275,7 @@ body[data-view="achievements"] .intro,body[data-view="achievements"] .profile-pa
 .profile-shimmer{position:absolute;inset:0;z-index:3;overflow:hidden;border-radius:inherit;pointer-events:none}
 .profile-shimmer i{position:absolute;top:0;bottom:0;left:-42%;width:42%;background:linear-gradient(90deg,transparent,#ffffff70 48%,transparent);transform:skewX(-20deg);animation:profile-once-glint .85s ease-in-out both}
 @keyframes profile-once-glint{to{left:110%}}
-@media(prefers-reduced-motion:reduce){.page-glint{display:none!important}.brand.toss .brand-icon{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.brand.toss .brand-icon{animation:none!important}}
 @media(prefers-reduced-motion:reduce){.profile-shimmer{display:none!important}}
 /* Грани остаются внутри геометрии кубика; точки выглядят гладкими. */
 .die-face{border:0;border-radius:12%;clip-path:inset(0 round 12%);overflow:hidden;box-shadow:inset 0 0 0 1px #ffffff80,inset -4px -5px 9px #1022212d}
@@ -299,7 +296,6 @@ body[data-view="guess"] .intro,body[data-view="guess"] .profile-panel,body[data-
 .guess-choices{display:flex;flex-wrap:wrap;gap:9px;margin:6px 0;min-height:44px}.guess-choices button{min-width:52px;min-height:52px;border:1px solid var(--line);border-radius:13px;background:var(--paper);color:var(--ink);font-weight:900;font-size:22px;transition:transform .25s,background .25s}.guess-choices button:hover:not(:disabled){transform:translateY(-4px);background:var(--lime);color:#193d30}.guess-choices button:disabled{opacity:.55}.guess-choices button.correct{border-color:#5f9e54;background:#d9f3a5;color:#26472a;opacity:1}.guess-choices button.wrong{border-color:#ba625f;background:#f9d9d3;color:#7a2c2d;opacity:1}
 #guess-result{min-height:24px;font-weight:750;color:var(--ink)}.guess-stats{display:flex;gap:25px;margin-top:18px;color:var(--muted);font-size:13px}.guess-stats b{color:var(--ink);font-size:19px}
 @media(max-width:600px){.page-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.guess-board{grid-template-columns:1fr}.guess-cube{width:140px}.guess-head{gap:12px}}
-.page-glint::before,.page-glint::after{content:"";position:absolute;inset:0;pointer-events:none}.page-glint::before{background:linear-gradient(90deg,transparent 35%,#fff8de4d 50%,transparent 65%);filter:blur(3px)}.page-glint::after{left:12%;right:12%;background:linear-gradient(90deg,transparent 30%,#b5f9f124 51%,transparent 72%);filter:blur(18px)}
 .guess-board{position:relative;isolation:isolate;overflow:hidden}
 .guess-board> :not(.guess-victory){position:relative;z-index:1}
 .guess-victory{position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(circle at 30% 50%,#fffaaf88,transparent 45%);animation:guess-win-glow 2.8s ease-out both}
@@ -761,13 +757,6 @@ const PAGE_VIEWS=new Set(["game","guess","shop","achievements"]);
 function showPage(view,{scroll=true}={}){
  if(!PAGE_VIEWS.has(view))return;
  const changing=document.body.dataset.view!==view;
- if(changing){
-  document.querySelector(".page-glint")?.remove();
-  if(!reducedMotion.matches){
-   const glint=document.createElement("span");glint.className="page-glint";glint.setAttribute("aria-hidden","true");document.body.append(glint);
-   glint.addEventListener("animationend",()=>glint.remove(),{once:true});setTimeout(()=>glint.remove(),3400);
-  }
- }
  document.body.dataset.view=view;
  if(view==="guess")renderGuess();
  document.querySelectorAll(".page-tab").forEach(button=>{

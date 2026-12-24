@@ -7,13 +7,6 @@ const PAGE_VIEWS=new Set(["game","guess","shop","achievements"]);
 function showPage(view,{scroll=true}={}){
  if(!PAGE_VIEWS.has(view))return;
  const changing=document.body.dataset.view!==view;
- if(changing){
-  document.querySelector(".page-glint")?.remove();
-  if(!reducedMotion.matches){
-   const glint=document.createElement("span");glint.className="page-glint";glint.setAttribute("aria-hidden","true");document.body.append(glint);
-   glint.addEventListener("animationend",()=>glint.remove(),{once:true});setTimeout(()=>glint.remove(),3400);
-  }
- }
  document.body.dataset.view=view;
  if(view==="guess")renderGuess();
  document.querySelectorAll(".page-tab").forEach(button=>{
