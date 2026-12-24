@@ -757,6 +757,7 @@ const PAGE_VIEWS=new Set(["game","guess","shop","achievements"]);
 function showPage(view,{scroll=true}={}){
  if(!PAGE_VIEWS.has(view))return;
  const changing=document.body.dataset.view!==view;
+ if(changing && document.body.dataset.view==="shop")stopSkinPreview();
  document.body.dataset.view=view;
  if(view==="guess")renderGuess();
  document.querySelectorAll(".page-tab").forEach(button=>{
@@ -1024,7 +1025,7 @@ function updateFrameButton(){
  $("frame-btn").textContent=`${tr(active.title)} · ${tr("Магазин")} ↗`;
 }
 $("frame-btn").addEventListener("click",()=>{
- showPage("shop",{scroll:false});requestAnimationFrame(()=>$('frames-title').scrollIntoView({behavior:reducedMotion.matches?"instant":"smooth",block:"start"}));
+ showPage("shop",{scroll:false});requestAnimationFrame(()=>$('frames-title').scrollIntoView({behavior:"instant",block:"start"}));
 });
 function makeBadgeMedal(item){
  const medal=document.createElement("span");medal.className="badge-medal tier-"+item.id;
@@ -1067,6 +1068,17 @@ function makeFrameCard(item){
  });
  card.append(sample,title,detail,price,button);return card;
 }
+function waitForAnimations(animations,duration){
+ return new Promise(resolve=>{
+  let settled=false;
+  const finish=()=>{if(settled)return;settled=true;clearTimeout(timer);document.removeEventListener("visibilitychange",onVisibility);resolve();};
+  const onVisibility=()=>{if(document.hidden)finish();};
+  const timer=setTimeout(finish,duration+400);
+  document.addEventListener("visibilitychange",onVisibility);
+  Promise.all(animations.map(animation=>animation.finished.catch(()=>{}))).then(finish,finish);
+  onVisibility();
+ });
+}
 let selectedPreviewSkin=wallet.profile.skin,previewToken=0,previewAnimations=[];
 function sizeSkinPreview(){
  const motion=$("skin-preview-stage").querySelector(".die-motion");
@@ -1100,9 +1112,11 @@ function animateSkinPreview(){
   shadow.animate([{opacity:.27,transform:"scale(1)"},{offset:.27,opacity:.08,transform:"scale(1.5)"},{offset:.84,opacity:.35,transform:"scale(.9)"},{opacity:.27,transform:"scale(1)"}],options)
  ];
  const effects=emitSkinEffects(stage,selectedPreviewSkin,duration);
- Promise.all(previewAnimations.map(animation=>animation.finished.catch(()=>{}))).then(()=>{
+ waitForAnimations([...previewAnimations],duration+250).then(()=>{
   if(token!==previewToken)return;
-  previewAnimations=[];setTimeout(()=>{if(token===previewToken)effects.forEach(effect=>effect.remove());},900);
+  previewAnimations.forEach(animation=>animation.cancel());previewAnimations=[];
+  if(document.hidden)effects.forEach(effect=>effect.remove());
+  else setTimeout(()=>{if(token===previewToken)effects.forEach(effect=>effect.remove());},900);
  });
 }
 $("skin-preview-button").addEventListener("click",animateSkinPreview);
@@ -1166,7 +1180,7 @@ function buyItem(kind,id){
  $("shop-message").textContent=kind==="ability"?`Куплен заряд «${title}».`:`${title} куплено и открыто.`;
  
  if(readyToClaim){
-  setTimeout(()=>{if(game.phase!=="choosing")return;showPage("game");const choice=$("combo-table").querySelector(`[data-combo="${id}"] .combo-pick`);choice?.scrollIntoView({behavior:reducedMotion.matches?"instant":"smooth",block:"center"});choice?.focus({preventScroll:true});},reducedMotion.matches?0:900);
+  setTimeout(()=>{if(game.phase!=="choosing")return;showPage("game");const choice=$("combo-table").querySelector(`[data-combo="${id}"] .combo-pick`);choice?.scrollIntoView({behavior:"instant",block:"center"});choice?.focus({preventScroll:true});},reducedMotion.matches?0:900);
  }else if(kind==="theme")$("theme-select").focus({preventScroll:true});
  else $(kind==="badge"?"shop-badges":kind==="ability"?"shop-abilities":kind==="skin"?"shop-skins":kind==="frame"?"shop-frames":"shop-combos").querySelector(`[data-item="${kind}-${id}"] button`)?.focus({preventScroll:true});
 }
@@ -1355,9 +1369,10 @@ function emitSkinEffects(stage,skin,duration,delay=0){
 }
 function animateDice(values,opening=false) {
  if(reducedMotion.matches || typeof diceElements[0].animate!=="function") return Promise.resolve();
- sizeDice();const skin=wallet.profile.skin,decorations=[],rollGeneration=generation;
+ sizeDice();const skin=wallet.profile.skin,decorations=[],rollGeneration=generation;let latestEnd=0;
  diceElements.forEach((die,i)=>{
   const duration=(opening?3100:1950)+Math.random()*90, delay=i*(opening?65:35), lift=28+Math.random()*12, drift=(Math.random()-.5)*8;
+  latestEnd=Math.max(latestEnd,duration+delay);
   const spinX=360*(opening?1:2), spinY=360*(opening?1:2), spinZ=360*(Math.random()<.5?1:-1);
   const options={duration,delay,fill:"both",easing:opening?"cubic-bezier(.28,.08,.32,1)":"cubic-bezier(.28,.1,.25,1)"};
   const rotation=[{offset:0,transform:die.style.transform},...[.22,.50,.66,.80,.92,1].map((offset)=>{
@@ -1401,7 +1416,7 @@ function animateDice(values,opening=false) {
    const dust=document.createElement("span");dust.className="landing-dust";dust.setAttribute("aria-hidden","true");diceWrappers[i].querySelector(".die-stage").append(dust);setTimeout(()=>dust.remove(),700);
   },delay+duration*.76);
  });
- return Promise.all(activeAnimations.map(animation=>animation.finished.catch(()=>{}))).finally(()=>{if(rollGeneration!==generation)decorations.forEach(effect=>effect.remove());else setTimeout(()=>decorations.forEach(effect=>effect.remove()),900);});
+ return waitForAnimations([...activeAnimations],latestEnd+250).finally(()=>{if(rollGeneration!==generation||document.hidden)decorations.forEach(effect=>effect.remove());else setTimeout(()=>decorations.forEach(effect=>effect.remove()),900);});
 }
 function playScoreEffect(element,frames,options,cleanup=()=>{}) {
  if(typeof element.animate!=="function"){cleanup();return;}
@@ -1531,7 +1546,7 @@ function renderTable() {
   if(PREMIUM_PRICES.has(combo.id)&&!game.unlockedCombos.has(combo.id)){const badge=document.createElement("span");badge.className="lock-mark";badge.textContent=`🔒 $${format(PREMIUM_PRICES.get(combo.id))}`;title.append(badge);}
   pattern.className="combo-pattern"; pattern.textContent=combo.pattern; button.append(title,pattern);titleCell.append(button);
   const scoreCell=document.createElement("td"); scoreCell.textContent="+"+format(combo.score);
-  row.append(idCell,titleCell,scoreCell); row.addEventListener("click",()=>{if(available)takeCombo(combo.id);else if(locked){showPage("shop");$("shop-combos").scrollIntoView({behavior:reducedMotion.matches?"instant":"smooth",block:"center"});$("shop-message").textContent=`Открой «${combo.title}» в магазине, затем забери его в этом ходу.`;}}); $("combo-table").append(row);
+  row.append(idCell,titleCell,scoreCell); row.addEventListener("click",()=>{if(available)takeCombo(combo.id);else if(locked){showPage("shop");$("shop-combos").scrollIntoView({behavior:"instant",block:"center"});$("shop-message").textContent=`Открой «${combo.title}» в магазине, затем забери его в этом ходу.`;}}); $("combo-table").append(row);
   });
  });
  $("combo-count").textContent=canChoose ? `Доступно: ${game.options.length}` : `${COMBOS.length} комбинаций`;
@@ -1826,7 +1841,7 @@ $("series-withdraw").addEventListener("click",withdraw);
 $("series-replay").addEventListener("click",replay);
 $("result-btn").addEventListener("click",()=>showResult(false));
 $("result-close-x").addEventListener("click",()=>$("result-dialog").close());
-$("close-result-btn").addEventListener("click",()=>{$("result-dialog").close();showPage("achievements");$("results-section").scrollIntoView({behavior:reducedMotion.matches?"instant":"smooth",block:"start"});});
+$("close-result-btn").addEventListener("click",()=>{$("result-dialog").close();showPage("achievements");$("results-section").scrollIntoView({behavior:"instant",block:"start"});});
 $("result-dialog").addEventListener("close",()=>{document.body.append($("achievement-toast"));if(game.phase==="finished")resultDismissed=true;stopFireworks();resultAnimator.stop();$("result-dialog").classList.remove("celebrating");});
 function openSettings(){if($("pause-dialog").open)$("pause-dialog").close();$("settings-dialog").showModal();$("language-select").focus({preventScroll:true});}
 $("settings-btn").addEventListener("click",openSettings);
