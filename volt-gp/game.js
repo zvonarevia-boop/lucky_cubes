@@ -390,7 +390,7 @@ function showMenu(t=0,id=profile.car){
    const rec=profile.records[profile.track],old=profile.previousRecords?.[profile.track];
    $('best').textContent=rec?'Рекорд круга  '+fmt(rec):old?'Рекорд на прежней трассе  '+fmt(old):'';
    cur.innerHTML='<span>Болид</span> <b>'+cars[id][0]+'</b>'+icon('chev');
-   cur.onclick=()=>showMenu(2);
+   cur.onclick=()=>showMenu(1);
    cta.innerHTML='<span>На старт</span>'+icon('double');cta.onclick=start;
    const reason=blocked(profile.track,profile.car);
    if(!profile.track&&!reason&&!rec&&!old)$('best').textContent='Первый этап · только Rosso 19';
