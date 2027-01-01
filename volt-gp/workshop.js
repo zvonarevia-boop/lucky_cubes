@@ -2,7 +2,7 @@
 // Exploded hardware is shown on its own turntable. The same projector and
 // metal lighting as the car preview work without a second WebGL context.
 function engineType(id){
- return id===8?'I6':id===9?'V8':id<=12?'E‑Drive':id===17?'W16':'V6'
+ return id>=20?cars[id][9]:id===8?'I6':id===9?'V8':id<=12?'E‑Drive':id===17?'W16':'V6'
 }
 function enginePortrait(id,level,angle=.69,width=920){
  const root=new T.Group(),electric=id>=10&&id<=12,inline=id===8;
@@ -274,7 +274,7 @@ function showPowerUnit(id,level,side,part='motor',p={}){
  const local=()=>{if(request===engineJob&&dialog==='motor')draw(partPortrait(part,id,level,angle,842,parts))};
  try{
    if(typeof OffscreenCanvas==='undefined'||typeof Worker==='undefined'){local();return}
-   engineWorker??=new Worker('paint-worker.js?v=17'+(globalThis.portEdition?'&edition=1':''));
+   engineWorker??=new Worker('paint-worker.js?v=20'+(globalThis.portEdition?'&edition=1':''));
    const worker=engineWorker;
    worker.onmessage=({data})=>{
      if(data.request===request)draw(data.bitmap);else data.bitmap.close()

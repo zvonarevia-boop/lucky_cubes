@@ -9,6 +9,23 @@ const profile={parts:{},wins:0,unlocked:0,fps:0,track:0,car:8,credits:0,own:[],f
 const resumeKey=globalThis.portEdition?'voltgp.store.solo.v3':'voltgp.solo.v3';
 // The free starting car is always available, never recorded as a purchase.
 const availableCars=()=>[8,...profile.own];
+const garageCars=()=>[...availableCars(),...profile.streetOwned];
+const tourCar=()=>garageCars().includes(profile.tourId)?profile.tourId:profile.car;
+// A local pre-city snapshot is taken before migrations or autosave. Never sent to a peer.
+function snapshot19(){
+ try{
+   const name=key+'.beforeCity19',raw=localStorage.getItem(key);
+   if(!raw||localStorage.getItem(name)||JSON.parse(raw).cityVersion)return;
+   const archive=JSON.stringify({profile:raw,solo:localStorage.getItem(resumeKey)});
+   try{localStorage.setItem(name,archive)}
+   catch{
+     const req=indexedDB.open('voltgp-backups',1);
+     req.onupgradeneeded=()=>req.result.createObjectStore('v19');
+     req.onsuccess=()=>{const db=req.result;db.transaction('v19','readwrite').objectStore('v19').add(archive,name);db.close()}
+   }
+ }catch{}
+}
+snapshot19();
 let resumeData=null;
 try{
  const old=JSON.parse(localStorage.getItem(key));
@@ -36,7 +53,11 @@ if(!profile.keys.nitro){
  profile.keys.nitro=['ShiftLeft','ShiftRight','KeyN','KeyB','KeyX',...Array.from({length:26},(_,j)=>'Key'+String.fromCharCode(65+j))].find(k=>!Object.values(profile.keys).includes(k))
 }
 if(!profile.keys.atlas)profile.keys.atlas=['KeyM','KeyG','KeyJ',...Array.from({length:26},(_,j)=>'Key'+String.fromCharCode(65+j))].find(k=>!Object.values(profile.keys).includes(k));
-if(![0,1,2].includes(profile.detail))profile.detail=2;
+profile.streetOwned=streetIds.filter(i=>Array.isArray(profile.streetOwned)&&profile.streetOwned.includes(i));
+profile.dents??={};
+if(![0,1,2].includes(profile.detail)||!profile.cityVersion&&profile.detail===2)profile.detail=1;
+profile.cityVersion=20;
+if(![0,1,2].includes(profile.traffic))profile.traffic=1;
 if(!profile.season14){
  profile.season14=true;profile.track=0;
  profile.previousRecords=profile.records;profile.records=[]
@@ -125,7 +146,7 @@ const components={
  whitewall:['Белая полоса','Светлые боковины шин',[230]]
 };
 function fitPart(id,patch,cost=0){
- if(!availableCars().includes(id)||cost>profile.credits)return false;
+ if(!garageCars().includes(id)||cost>profile.credits)return false;
  const old=partsFor(id);
  profile.parts[id]={...old,...patch};profile.credits-=cost;
  if(!save()){
@@ -187,6 +208,11 @@ function drawPit(id){
    el.onclick=()=>{pitPage=i;if(fitting||previewingPaint){previewingPaint=false;showDecor(id,'')}else drawPit(id)}
  });
  list.replaceChildren();list.scrollTop=0;
+ if(profile.dents[id]?.some(x=>x>0)&&pitPage===0){
+   const repair=document.createElement('button');repair.className='repair20';
+   repair.textContent='Выправить кузов · бесплатно';
+   repair.onclick=()=>{delete profile.dents[id];save();showMenu(2,id)};list.append(repair)
+ }
  if(pitPage===1){paintShop(id,list);return}
  if(pitPage===2){
    const palette=document.createElement('div');palette.className='palette';palette.innerHTML='<b>Цвет неона</b>';
@@ -353,6 +379,11 @@ function drawLaps(){
 }
 $('less').onclick=()=>changeLaps(-1);$('more').onclick=()=>changeLaps(1);
 $('lobby').onclick=()=>duelScreen();
+function showStreets(){
+ showMenu(3,streetIds.includes(tourCar())?tourCar():streetIds[0])
+}
+$('cityStore').onclick=showStreets;
+$('raceStore').onclick=()=>showMenu(1);
 $('roam').onclick=()=>atlasScreen();
 $('atlasBtn').onclick=()=>atlasScreen(true);
 $('map').onclick=()=>{if(race?.free)atlasScreen(true)};
@@ -375,13 +406,17 @@ function showMenu(t=0,id=profile.car){
  clearInterval(settleTimer);closeDialog();state='menu';tab=t;chosen=id;angle=0;resetKeys();engine(0,0);
  if(view.seatRig){view.seatRig.base.remove?.();view.seatRig.visor?.remove?.();view.seatRig=null;$('interior').width=1;$('interior').height=1}
  $('hud').hidden=true;$('menu').hidden=false;
- $('raceInfo').hidden=!!t;$('spin').hidden=!t;$('carInfo').hidden=t!==1;$('pit').hidden=t!==2;
- if(t===2&&!availableCars().includes(id))id=chosen=profile.car;
- all('[data-tab]').forEach((el,i)=>el.classList.toggle('active',i===t));
+ $('raceInfo').hidden=!!t;$('spin').hidden=!t;$('carInfo').hidden=t!==1&&t!==3;
+ $('catalogs').hidden=t!==1&&t!==3;$('caption').hidden=!$('catalogs').hidden;
+ $('raceStore').setAttribute('aria-pressed',t===1);
+ $('cityStore').setAttribute('aria-pressed',t===3);
+ $('carInfo').classList.toggle('street',t===3);$('pit').hidden=t!==2;
+ if(t===2&&!garageCars().includes(id))id=chosen=profile.car;
+ all('[data-tab]').forEach((el,i)=>el.classList.toggle('active',i===(t===3?1:t)));
  const tr=circuits[profile.track],item=$('items'),cur=$('current'),cta=$('go');
  $('pilotName').textContent=profile.nick||'Мой ник';
  $('balance').textContent=price(profile.credits);cta.disabled=false;cur.disabled=false;
- $('caption').textContent=t===2?'Мои болиды':t?'Выбор болида':'Выбор трассы';
+ $('caption').textContent=t===2?'Мои машины':t?'Выбор болида':'Выбор трассы';
  item.replaceChildren();
  if(!t){
    $('nation').className=tr.flag;$('country').textContent=tr.country;$('name').textContent=tr.name;
@@ -401,23 +436,43 @@ function showMenu(t=0,id=profile.car){
    }
    stageCards()
  }else{
-   const car=tuned(id,partsFor(id)),owned=id===8||profile.own.includes(id);
+   const car=tuned(id,partsFor(id)),owned=garageCars().includes(id),urban=streetIds.includes(id);
    if(t===2)drawPit(id);
-   else $('carInfo').innerHTML='<div class="over line">'+(id===8?'Стартовый болид':owned?'Куплен':'Магазин')+'  /  № '+car[3]+'</div><h1>'+car[0]+'</h1>'+
+   else $('carInfo').innerHTML='<div class="over line">'+(urban?streetSpecs[id-20][1]:id===8?'Стартовый болид':owned?'Куплен':'Магазин')+'  /  № '+car[3]+'</div><h1>'+car[0]+'</h1>'+
     [['Скорость',car[4]+' км/ч',car[4]/406],['Старт · 0–100 км/ч',sprintTime(id,partsFor(id)).toFixed(2).replace('.',',')+' с',car[5]*car.start/25],['Управляемость',Math.round(car[6]*80)+'%',car[6]/1.45],['Нитро',car.tank.toFixed(1).replace('.',',')+' с · +'+Math.round(car.power*1.17*3.6)+' км/ч',car.power/13.3]].map(([key,v,p])=>'<div class="spec">'+key+'<b>'+v+'</b></div><div class="meter"><div style="width:'+Math.min(100,p*100)+'%"></div></div>').join('');
-   let ids=choosePage(t===2?availableCars():shop,3,id,i=>showMenu(t,i));
+   let ids=choosePage(t===2?garageCars():t===3?streetIds:shop,3,id,i=>showMenu(t,i));
    ids.forEach(i=>{
-     const btn=document.createElement('button'),c=cars[i],bought=profile.own.includes(i);
+     const btn=document.createElement('button'),c=cars[i],bought=garageCars().includes(i);
      btn.className='card livery'+(i===id?' active':'');btn.style.setProperty('--paint',partsFor(i).paint||c[1]);
-     btn.innerHTML='<strong>'+c[0]+'</strong><span>'+(i===8?((profile.car===8?icon('check'):'')+'Стартовый'):bought?icon('check')+(profile.car===i?'Выбран':'Куплен'):coin+price(c[7]))+'</span>';
+     btn.innerHTML='<strong>'+c[0]+'</strong><span>'+(i===8?((profile.car===8?icon('check'):'')+'Стартовый'):bought?icon('check')+((i>=20?tourCar():profile.car)===i?'Выбран':'Куплен'):coin+price(c[7]))+'</span>';
      btn.onclick=()=>showMenu(t,i);item.append(btn)
    });
    cur.innerHTML='К трассам'+icon('chev');
    cur.onclick=()=>showMenu();
-   if(t===1&&owned){
+   if((t===1||t===3)&&owned){
      cur.innerHTML='Тюнинг'+icon('chev');cur.onclick=()=>showMenu(2,id)
    }
-   if(owned&&id!==8&&!profile.track){
+   if(urban){
+     if(t===2){cur.innerHTML='К городским авто'+icon('chev');cur.onclick=()=>showMenu(3,id)}
+     if(owned){
+       cta.innerHTML='<span>В мир</span>'+icon('double');
+       cta.onclick=()=>{profile.tourId=id;save();atlasScreen()}
+     }else if(profile.credits<car[7]){
+       cta.disabled=true;cta.innerHTML='Не хватает '+coin+price(car[7]-profile.credits)
+     }else{
+       cta.innerHTML='<span>Купить</span>'+coin+price(car[7]);
+       cta.onclick=()=>{
+         if(profile.streetOwned.includes(id)||profile.credits<car[7])return;
+         const prior=profile.tourId;
+         profile.streetOwned.push(id);profile.credits-=car[7];profile.tourId=id;
+         if(!save()){
+           profile.streetOwned.pop();profile.credits+=car[7];profile.tourId=prior;
+           openDialog('storage','Покупка отменена','Недостаточно места для сохранения. Деньги не списаны.',[['Закрыть',closeDialog]]);return
+         }
+         showMenu(3,id)
+       }
+     }
+   }else if(owned&&id!==8&&!profile.track){
      cta.innerHTML='<span>Выбрать для этапа 2</span>'+icon('double');
      cta.onclick=()=>{profile.car=id;profile.track=1;save();showMenu()}
    }else if(owned){
@@ -457,13 +512,18 @@ let binding='';
 function setupKeys(){
  binding='';
  const items=Object.keys(defaults).map(k=>'<label>'+labels[k]+'<button class="bind" data-bind="'+k+'">'+keyName(profile.keys[k])+'</button></label>').join('');
- openDialog('keys','Настройки','<label class="quality">Детализация<select id="detail"><option value="2">Ультра · RTX 3060 Ti</option><option value="1">Высокая · RTX 3060</option><option value="0">Лёгкая</option></select></label><p id="detailInfo"></p><label class="quality">Разрешение графики<select id="quality"><option value="4k">4K · 3840 × 2160</option><option value="auto">Авто · до 4K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><label class="quality">Лимит FPS<select id="fpsLimit">'+limits.map(n=>'<option value="'+n+'">'+(n?n+' FPS':'Без ограничения')+'</option>').join('')+'</select></label><p id="resolution"></p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Кнопка камеры переключает вид сзади, из кабины и сверху. В кабине доступны дворники. Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
+ openDialog('keys','Настройки','<label class="quality">Детализация<select id="detail"><option value="2">Ультра · текстуры до 8K</option><option value="1">Высокая · стандарт 4K</option><option value="0">Лёгкая</option></select></label><p id="detailInfo"></p><label class="quality">Разрешение графики<select id="quality"><option value="8k">8K · 7680 × 4320</option><option value="4k">4K · 3840 × 2160</option><option value="auto">Авто · до 4K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><label class="quality">Лимит FPS<select id="fpsLimit">'+limits.map(n=>'<option value="'+n+'">'+(n?n+' FPS':'Без ограничения')+'</option>').join('')+'</select></label><p id="resolution"></p><label class="quality">Трафик в мире<select id="traffic"><option value="0">Редкий</option><option value="1">Обычный</option><option value="2">Плотный</option></select></label><p>В поездке с другом плотность задаёт ведущий. Ультра повышает качество моделей и текстур. Разрешение кадра выбирается отдельно.</p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Кнопка камеры переключает вид сзади, из кабины и сверху. В кабине доступны дворники. Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
+ $('traffic').value=profile.traffic;
+ $('traffic').onchange=()=>{profile.traffic=Number($('traffic').value);save()};
  const detail=$('detail');detail.value=String(profile.detail);
  const details=()=>{$('detailInfo').textContent=profile.detail!==view.detail&&view.renderer?'Новый профиль применится после перезагрузки игры.':view.renderer?'Текстуры болида до '+Math.round(view.paintScale*1024)+' пикселей. '+(view.detail?'Отражения окружения на кузове.':'Упрощённое освещение.'):'Включён режим совместимости. Для объёмного освещения нужен WebGL.'};
  detail.onchange=()=>{profile.detail=Number(detail.value);save();details()};details();
  const fps=$('fpsLimit');fps.value=String(profile.fps);
  fps.onchange=()=>{profile.fps=Number(fps.value);nextFrame=0;save()};
- const menu=$('quality');menu.value=profile.renderMode||'4k';
+ const menu=$('quality'),ultraFrame=menu.querySelector?.('option[value="8k"]');
+ const allow8k=globalThis.voltMaxSize>=7680&&!!view.renderer;
+ if(ultraFrame&&!allow8k){ultraFrame.disabled=true;ultraFrame.textContent='8K · нужен совместимый WebGL 2'}
+ menu.value=!allow8k&&profile.renderMode==='8k'?'4k':profile.renderMode||'4k';
  const readout=()=>{$('resolution').textContent='Кадр '+view.el.width+' × '+view.el.height+' · '+(menu.value==='auto'||menu.value==='4k'&&!profile.fixedGraphics?'В гонке детализация трассы подстраивается под частоту кадров.':'Фиксированное качество с учётом пропорций экрана.')};
  menu.onchange=()=>{profile.fixedGraphics=true;profile.renderMode=menu.value;save();view.quality=1;view.menu(angle);readout()};readout();
  all('[data-bind]').forEach(b=>b.onclick=()=>{
@@ -505,12 +565,14 @@ function audioInit(listen=false){
 function engine(rpm,gas,cfg=race?.cfg,listen=false){
  if(!ac||!volume)return;
  const t=ac.currentTime;
+ if(typeof patrolSound==="function"&&(race?.free||sirenGain))patrolSound(rpm&&profile.audio&&race?.free?race:null,t);
  volume.gain.setTargetAtTime((listen||profile.audio)&&rpm?(gas?.068:.03):0,t,.04);
+ const pitch=cfg?.[8]==='street'?streetSpecs[cfg[3]-20][14]:1;
  const level=cfg?.sound||0,boost=state==='race'&&race.boosting;
  filter.frequency.setTargetAtTime(1380+level*340+(boost?700:0),t,.08);
  subGain.gain.setTargetAtTime(cfg?.sub?1.38:0,t,.05);
  subOsc.frequency.setTargetAtTime(36+rpm*43,t,.044);
- osc.forEach((o,i)=>o.frequency.setTargetAtTime((40+rpm*257)*(1-.053*level)*(boost?1.09:1)*[1,2.01,3.98-level*.326][i],t,.045))
+ osc.forEach((o,i)=>o.frequency.setTargetAtTime(pitch*(40+rpm*257)*(1-.053*level)*(boost?1.09:1)*[1,2.01,3.98-level*.326][i],t,.045))
 }
 function beep(f){
  if(!ac||!profile.audio)return;
@@ -731,7 +793,7 @@ function action(k){
  if(k==='cam')switchCam();
  if(k==='wiper'&&profile.high==='seat'){race.wiper=!race.wiper;cameraHUD();checkpoint()}
  if(k==='up'||k==='down')shift(k==='up'?1:-1);
- if(k==='reset'&&count<=0)race.reset();
+ if(k==='reset'&&count<=0&&!race.sunk)race.reset();
  if(k==='lights'||k==='fogs'){race[k]=!race[k];lightState();checkpoint()}
 }
 $('pauseBtn').onclick=pause;$('cam').onclick=switchCam;
@@ -870,7 +932,7 @@ function frame(now){
  if(race.online)broadcastPose();
  else if(race.time-savedAt>2){checkpoint();savedAt=race.time}
  if(!present&&!race.finished)return;
- engine(race.free&&dialog?0:race.rpm,gas||race.boosting);updateHud();drawDrive(brake);
+ engine(race.free&&(dialog||race.sunk)?0:race.rpm,gas||race.boosting);updateHud();drawDrive(brake);
  if(race.finished)finish()
 }
 window.addEventListener('resize',()=>{if(!view)return;if(state==='menu')view.menu(angle);else{view.size(true);drawDrive(false);weatherFX(race)}});

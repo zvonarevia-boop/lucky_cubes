@@ -361,9 +361,13 @@ class View {
    // One dense 8K livery for the featured car. Avoid keeping a second
    // large atlas alive when the player previews another car.
    const maximum=renderer.capabilities?.maxTextureSize||4096;
+   const gl=renderer.getContext?.();
+   const dims=gl?.getParameter?.(gl.MAX_VIEWPORT_DIMS);
+   globalThis.voltMaxSize=renderer.capabilities?.isWebGL2?Math.min(maximum,gl?.getParameter?.(gl.MAX_RENDERBUFFER_SIZE)||maximum,dims?.[0]||maximum,dims?.[1]||maximum):4096;
+   this.maxTexture=maximum;
    const small=typeof navigator!=='undefined'&&navigator.deviceMemory<=4;
    this.skyWidth=small?Math.min(maximum,4096):maximum;
-   this.paintScale=this.detail===0?Math.min(2,maximum/1024):!small&&maximum>=8192&&renderer.capabilities?.isWebGL2?8:Math.min(4,maximum/1024);
+   this.paintScale=this.detail===0?Math.min(2,maximum/1024):this.detail===2&&!small&&maximum>=8192&&renderer.capabilities?.isWebGL2?8:Math.min(4,maximum/1024);
    renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
    this.root.environment=environment();
    const sun=this.sun=new T.DirectionalLight('#fff0d6',2.45);
@@ -439,8 +443,7 @@ class View {
    const contact=car.userData.contact;
    if(!contact)return;
    contact.rotation.set(-Math.PI/2,0,-roll,'ZXY');
-   for(const {position:p} of car.userData.wheels){
-     const radius=p.z>0?.364:.356;
+   for(const {position:p,userData:{radius}} of car.userData.wheels){
      p.y=(radius-p.x*Math.sin(roll))/Math.cos(roll)
    }
  }
@@ -490,9 +493,9 @@ class View {
    const o=this.pose(this.hero,-105,0);
    this.hero.rotation.y=angle;
    this.hero.userData.brake.emissiveIntensity=.45;this.hero.userData.puff(0);
-   const dist=8;
+   const dist=this.id===24?9.8:this.id>=20?8.52:8;
    c.position.set(o.x-dist*Math.sin(.94),2.02,o.z-dist*Math.cos(.94));
-   c.lookAt(o.x,.52,o.z);
+   c.lookAt(o.x,this.id>=20?streetSpecs[this.id-20][11]*.44:.52,o.z);
    c.clearViewOffset();
    c.fov=360/Math.PI*Math.atan((portrait?.46:Math.max(.61,a*.284))/a);
    c.setViewOffset(innerWidth,innerHeight,-(portrait?.05:.202)*innerWidth,-(portrait?.047:.006)*innerHeight,innerWidth,innerHeight);
@@ -555,7 +558,7 @@ class View {
 function studioReflections(v,t){
  if(!v.detail||!v.renderer.setRenderTarget||!v.hero)return;
  const p=v.hero.position,reset=!v.probeAt||v.probeAt.distanceToSquared(p)>3200||t<v.probeTime;
- if(!reset&&(t-v.probeTime<(v.detail===2?.048:.09)||!v.driving&&v.probeAt.distanceToSquared(p)<1))return;
+ if(!reset&&(t-v.probeTime<(v.detail===2?.048:.09)*(v.quality<.76?2.4:1)||!v.driving&&v.probeAt.distanceToSquared(p)<1))return;
  if(!v.probe){
    const buffer=new T.WebGLCubeRenderTarget(v.detail===2?384:192);
    const cube=new T.CubeCamera(.35,3800,buffer);
@@ -588,9 +591,10 @@ function polishCar(m,view){
    shader.fragmentShader='varying vec3 panelPoint; uniform samplerCube street;\n'+shader.fragmentShader
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
       vec3 cell=floor(panelPoint*1490.);
+      float wear=sin(19.*cell.y+floor(cell.z*.14)*.37)*sin(cell.x*.02+cell.y*.31);
       float flakes=fract(sin(dot(mod(cell,300.),vec3(13.13,71.5,17.33)))*17132.21);
       float detailFade=1.-smoothstep(.0008,.0045,length(fwidth(panelPoint)));
-      roughnessFactor=clamp(roughnessFactor+(flakes-.5)*.105*detailFade,.085,.52);
+      roughnessFactor=clamp(roughnessFactor+((flakes-.5)*.105+.078*smoothstep(.92,1.,wear))*detailFade,.085,.52);
     `)
     .replace('#include <opaque_fragment>',`
       vec3 eyeRay=normalize(vViewPosition);

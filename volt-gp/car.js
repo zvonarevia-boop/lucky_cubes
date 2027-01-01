@@ -1,3 +1,24 @@
+// Street IDs are separate from "selectable", the immutable championship field.
+// class, paint, contrast, speed, acceleration, grip, credits, length/2, width/2,
+// beltline, roof, axle, rear roof edge, engine pitch, cockpit, boost, launch.
+const streetSpecs=[
+ ['Mazda 3','Седан','#b81733','#171c29',212,8.4,.96,1500,2.29,.91,.93,1.44,1.34,.81,.76,'I4',3.3,.86],
+ ['GR Corolla','Хэтчбек','#e8eef4','#1d2534',234,10.6,1.04,2700,2.19,.94,.96,1.49,1.325,1.27,.99,'I3',3.8,.93],
+ ['MX-5','Родстер','#ec3232','#302331',222,9.3,1.11,3750,1.986,.876,.797,1.23,1.19,.46,1.14,'I4',4.4,1.02],
+ ['Bronco','Внедорожник','#d89a39','#1c252d',192,8.1,.94,5250,2.39,1.015,1.21,1.894,1.44,1.91,.65,'V6',5.3,.98],
+ ['F-150 Raptor','Пикап','#2975ca','#162230',208,9.53,.968,6300,2.88,1.106,1.22,1.93,1.785,.76,.58,'V8',5.4,1.04],
+ ['GR Supra','Спорткар','#ffae14','#1d2027',268,12.4,1.13,8250,2.19,.94,.844,1.29,1.235,.58,1.01,'I6',4.9,1.08],
+ ['BMW M4','Купе','#34a482','#132522',291,13.21,1.17,9750,2.394,.95,.933,1.43,1.425,.78,.89,'I6',5,1.15],
+ ['GT-R','Спорткар','#858e9f','#181926',315,14.61,1.21,12000,2.35,.965,.949,1.37,1.393,.714,.82,'V6',5.6,1.22],
+ ['911','Спорткар','#56bbe9','#11192a',331,15.2,1.26,15000,2.255,.932,.84,1.303,1.234,.52,1.12,'F6',5.9,1.27],
+ ['Aventador','Суперкар','#ec620b','#161923',353,16.3,1.27,22500,2.39,1.024,.742,1.145,1.35,.36,1.28,'V12',6.3,1.33]
+];
+const streetIds=streetSpecs.map((s,i)=>{
+ const id=20+i;
+ const title=globalThis.portEdition?['Riva','Corsa','Brezza','Alto','Terra','Vela','Forma','Tuono','Luna','Fiamma'][i]:s[0];
+ cars[id]=[title,s[2],s[3],id,s[4],s[5],s[6],s[7],'street',s[15]];
+ drives[id]=[s[16],6.1+i*.7,s[17]];return id
+});
 // Uploaded graphics stay in the local profile. The raster can also be
 // decoded synchronously inside the offscreen preview worker.
 function drawVinyl(ctx,tune,x,y,w,h){
@@ -69,7 +90,7 @@ const trimLight=p=>glowColors[p.hue]||glowColors[0];
 const visualKey=(id,p={})=>[id,p.paint,p.trim,p.letter,p.imageId,p.rims,p.led,p.hue,p.halos,p.tips,p.wing,p.finish,p.splitter,p.skirts,p.diffuser,p.tailbar,p.whitewall,p.tyres].join('|');
 // One metre per world unit. All rigid parts sharing a finish are batched.
 function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={},circuit=false){
-  const precision=!circuit&&!lod&&density>=8;
+  const street=streetSpecs[id-20],precision=!lod&&density>=8;
   const personal=!!(tune.image||tune.letter);
   const T=THREE, car=new T.Group(), wheels=[], tau=Math.PI*2;
   const kind=cars[id]?.[8]||'',word=cars[id]?.[9]||'VOLT',retro=kind==='classic',hyper=kind==='hyper',old=kind==='lotus';
@@ -79,7 +100,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={},ci
     if(lod)return mat(color,.28,.22);
     const m=new T.MeshPhysicalMaterial({color,metalness:kind==='silver'?.68:.33,
       roughness:factor,clearcoat:retro?.71:.95,clearcoatRoughness:.113,envMapIntensity:1.08});
-    if(circuit)return m;
+    if(circuit&&!precision)return m;
     m.userData.coated=true;
     m.sheen=.028;m.sheenColor.set(0xe4efff);m.sheenRoughness=.36;
     m.clearcoatRoughness=.079;
@@ -191,7 +212,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={},ci
   const spec = variant % 3;
   // Artwork is packed by chassis. The wheels and body share one atlas, even
   // when the car has more than twenty separate sponsor placements.
-  const team=globalThis.portEdition?['VOLT GP','VENTO','GRIP','RACE LAB','VECTOR','ALTO','ENERGIA','V-TECH','PORTO','MOTION','TRACK','01','VENTO CORSE']:{
+  const team=street?[cars[id][0],cars[id][9],'VOLT']:globalThis.portEdition?['VOLT GP','VENTO','GRIP','RACE LAB','VECTOR','ALTO','ENERGIA','V-TECH','PORTO','MOTION','TRACK','01','VENTO CORSE']:{
     spark:['Julius Bär','Qualcomm','MICHELIN','ABB','Allianz','DHL','BOSS','Enel','SPARK','HUGO BOSS','ABB','Qualcomm'],
     gravity:['ABB','Saudia','MICHELIN','ABB','SPARK','Saudia','ABB','SPARK','ABB FORMULA E'],
     env:['Envision','Envision','HANKOOK','ABB FORMULA E','HANKOOK','paloalto','NewScientist','R A C E   A G A I N S T   C L I M A T E   C H A N G E','NET ZERO TECH PARTNER','FIA'],
@@ -205,7 +226,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={},ci
   }[kind];
   // 8192 × 3072 at full density. Keep the wide wing, number panel, tyre
   // and twenty sponsor fields in one atlas to minimise material changes.
-  const canvas=document.createElement('canvas'),s=lod?1:density,H=personal?456:384;
+  const canvas=document.createElement('canvas'),s=lod?1:density,H=street?576:personal?456:384;
   // Small marks in unreadable areas are original, team-specific designs.
   const badges=globalThis.portEdition?['VOLT GP','PORTO','RACING','V-17']:{
     classic:['Corsa Milano','Scuderia 19','OFFICINA','Italia'],
@@ -368,8 +389,8 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={},ci
   }
 
   // Slick tyres with smoothly rounded shoulders, wheel nuts and recessed rims.
-  for(const z of (retro?[-1.27,1.32]:old?[-1.48,1.56]:[-1.57,1.68])){
-    const rear=z>0,w=retro?.115:old&&rear?.254:rear?.203:.166,x=retro?.763:old&&rear?.833:rear?.86:.865,rad=rear?.364:.356;
+  for(const z of (street?[-street[12],street[12]]:retro?[-1.27,1.32]:old?[-1.48,1.56]:[-1.57,1.68])){
+    const rear=z>0,w=street?(street[10]>1?.155:.131):retro?.115:old&&rear?.254:rear?.203:.166,x=street?street[9]-.124:retro?.763:old&&rear?.833:rear?.86:.865,rad=street?(street[10]>1?.444:.354):rear?.364:.356;
     for(const side of [-1,1]){
       const group=new T.Group();
       const profile=[[.214,-w],[rad-.045,-w],[rad-.016,-w+.011],[rad-.004,-w+.03],[rad,-w+.065],[rad,w-.065],[rad-.004,w-.03],[rad-.016,w-.011],[rad-.045,w],[.214,w],[.214,-w]];
@@ -447,7 +468,20 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={},ci
       if(team?.[2]&&!lod){
         decal(edge+side*.014,0,0,.65,.65,0,side*Math.PI/2,[793,398,224,224])
       }
-      finish(group);group.position.set(side*x,rad,z);
+      if(precision||street&&!lod){
+        for(const t of [-1,0,1])rim(cf,rad-.001,.0035,t*w*.39);
+        const disc=mat(0x929497,.79,.38);
+        rod(disc,[edge-side*.025,0,0],[edge-side*.003,0,0],.18);
+        for(let j=0;j<20;j++){
+          const a=tau*j/20;
+          rod(cf,[edge-side*.005,.16*Math.cos(a),.16*Math.sin(a)],[edge,.16*Math.cos(a),.16*Math.sin(a)],.006)
+        }
+        if(precision)for(let j=0;j<64;j++){
+          const a=tau*j/64;
+          for(const d of [-1,1])box(cf,d*w*.556,rad*Math.cos(a),rad*Math.sin(a),w*.55,.002,.003,a,0,d*.28)
+        }
+      }
+      finish(group);group.userData.radius=rad;group.position.set(side*x,rad,z);
       wheels.push(group);car.add(group);
     }
   }
@@ -457,6 +491,143 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={},ci
   const lamp=mat(0xcedce8,.45,.16,{emissive:0xd9f4ff,emissiveIntensity:0});
   const fogLamp=mat(0xffc46a,.35,.3,{emissive:0xffb741,emissiveIntensity:0});
   const lightX=retro?.422:hyper?.738:.82,lightY=retro?.52:hyper?.56:.206,lightZ=retro?-2.209:hyper?-2.02:-2.518;
+  if(street){
+    const [,,,,,,,,L,W,B,H,A,E]=street,off=id===23||id===24,pick=id===24,open=id===22,
+      exotic=id===29,round=id===28,hatch=id===21,sharp=exotic||id===27;
+    const lip=off?.305:exotic?.103:.154,rad=off?.444:.354,axle=W-.124;
+    const front=-L,rear=L,nose=B*(off?.97:exotic?.591:round?.74:.815);
+    // Outer sill stations follow the arches, keeping the wheel openings clear.
+    const S=[[-L,.78*W,lip+.094,nose*.89],[-L+.112,.925*W,lip,nose],[-A-rad-.079,.977*W,lip,B*.91]];
+    for(const z of [-A,A]){
+      if(z>0)S.push([.06,W*.979,lip,B],[A-rad-.08,W*.993,lip,B]);
+      for(let j=0;j<=12;j++){
+        const a=j*Math.PI/12;
+        S.push([z-(rad+.052)*Math.cos(a),W*(.986+.018*Math.sin(a)),lip+(rad*2+.051-lip)*Math.pow(Math.sin(a),.58),Math.max(B*(z<0?.96:1.04),2*rad+.1)+.038*Math.sin(a)])
+      }
+      if(z<0)S.push([z+rad+.075,W*.992,lip,B*.99])
+    }
+    S.push([L-.14,W*.978,lip,B*1.03],[L,W*.87,lip+.082,B*.935]);
+    shell(body,S,sharp?.33:off?.32:.46);
+    shell(body,[[-L+.018,W*.72,lip+.028,nose*.96],[-A,W*.78,lip,B*.93],[-.65,W*.87,lip,B],[.7,W*.853,lip,B],[A,W*.766,lip,B*1.039],[L-.025,W*.809,lip+.059,B*.97]],.46);
+    const rW=W*(off?.887:exotic?.727:.785),base=W*.907;
+    const f0=exotic?-1.585:open?-.78:off?-1.071:-1.17,rt=off?-.744:exotic?-.381:open?-.194:-.325;
+    const back=pick?1.005:off?L-.156:hatch?L-.253:exotic?1.493:round?L-.13:open?.68:1.76;
+    const cabin=[[f0,base*.868,B*.909,B*.996],[f0+.18,base*.975,B*.91,mix(B,H,.23)],[rt,rW*1.023,B*.94,H-.045],[rt+.21,rW,B*.94,H],[E,rW*.976,B*.93,H-.041],[back-.11,base*.98,B*.91,B+.127],[back,base*.93,B*.92,B*1.022]];
+    if(!open){
+      shell(glass,cabin,.46);
+      shell(off||id===27||hatch?trim:body,[[rt-.028,rW*.839,H-.077,H-.014],[rt+.155,rW*.943,H-.045,H+.023],[E-.15,rW*.951,H-.062,H+.012],[E+.059,rW*.922,H-.104,H-.024]],.44)
+    }else{
+      shell(glass,cabin.slice(0,3),.4);
+      box(cf,0,B,.213,1.454,.082,.756);
+      for(const d of [-1,1]){
+        egg(cf,.385*d,B+.108,.359,.244,.21,.128);
+        rod(trim,[.381*d,B+.227,.376],[.381*d,B+.309,.39],.105)
+      }
+      rod(cf,[-rW,H-.034,rt],[rW,H-.034,rt],.033)
+    }
+    const black=mat(0x080e17,.41,.38),rimSilver=mat(0xa6b2ba,.89,.21);
+    for(const d of [-1,1]){
+      const stem=(m,a,b,w)=>rod(m,[d*a[0],...a.slice(1)],[d*b[0],...b.slice(1)],w);
+      stem(body,[base*.961,B*.99,f0+.13],[rW*.934,H-.052,rt],.043);
+      if(!open){
+        stem(body,[rW*.945,H-.061,E],[base*.988,B,back-.08],off?.089:.073);
+        stem(body,[rW*.94,H-.042,rt],[rW*.94,H-.056,E],.036);
+        if(hatch||id===20||off)stem(cf,[base*.972,B,.287],[rW*1.021,H-.059,.187],.051)
+      }
+      stem(rimSilver,[W*.91,B,f0],[W*.916,B,back],.014);
+      stem(trim,[base*.91,B+.05,-.671],[W+.051,B+.108,-.63],.021);
+      egg(off?trim:body,d*(W+.071),B+.126,-.62,.121,.055,.092);
+      box(metal,d*(W+.071),B+.125,-.54,.169,.073,.018,0,.117*d);
+      const mid=A-rad-.05;
+      box(cf,d*W,lip+.056,0,.085,.133,mid*2);
+      box(tune.led?glowTrim:trim,d*(W+.042),lip+.048,0,.022,.035,mid*2);
+      if(tune.skirts)box(body,d*W,lip,.02,.218,.074,2*mid+.05);
+      if(!lod){
+        for(const z of [0,...(off||hatch||id===20?[.811]:[])]){
+          box(trim,d*(W*.991),B-.131,z,.035,.035,.157);
+          stem(cf,[W*.989,B-.13,z+.13],[W*.989,lip+.144,z+.132],.006)
+        }
+        for(const z of [-A,A]){
+          const R=rad+.048;
+          for(let j=0;j<20;j++){
+            const arc=i=>[W+.004,rad+R*Math.sin(i*Math.PI/20),z+R*Math.cos(i*Math.PI/20)];
+            stem(off?cf:body,arc(j),arc(j+1),off?.04:.02)
+          }
+        }
+        if(personal)decal(d*(W+.023),B*.65,0,.916,.193,0,d*Math.PI/2,tiles[20])
+      }
+      // Individual DRLs, grilles and tail signatures.
+      const line=(m,x,y,X,Y,r=.014,z=front-.013)=>rod(m,[d*x,y,z],[d*X,Y,z],r);
+      const y=nose*.807;
+      if(round||id===23){
+        const R=round?.138:.103;
+        egg(black,d*.661,nose*.923,front+.015,R+.031,R+.028,.08);
+        add(new T.TorusGeometry(R,.016,8,36),lamp,d*.661,nose*.923,front-.053);
+        for(const a of [-1,1])for(const b of [-1,1])egg(lamp,d*.661+a*.044,nose*.923+b*.044,front-.059,.021,.023,.013)
+      }else{
+        box(black,.608*d,y,front+.017,.471,off?.226:.129,.085,0,0,d*(sharp?.18:.09));
+        const forms=[[[.39,0],[.57,-.031],[.797,.027]],[[.44,.02],[.633,-.036],[.83,.04]],[[.414,-.02],[.743,.048],[.807,0]],[],[[.431,.09],[.781,.09],[.781,-.1],[.43,-.1]],[[.399,-.04],[.518,.005],[.692,0],[.81,.06]],[[.427,.029],[.507,-.035],[.606,.015],[.69,-.028],[.801,.049]],[[.437,-.044],[.712,.016],[.783,.093]],[],[[.404,-.06],[.637,.01],[.789,.087]]][id-20];
+        forms.slice(1).forEach(([x,h],i)=>line(lamp,forms[i][0],y+forms[i][1],x,y+h,.016,front-.031));
+        if(exotic)line(lamp,.636,y+.012,.808,y-.019,.015,front-.033);
+        if(!lod)for(let j=0;j<3;j++)egg(lamp,d*(.521+j*.086),y+.013,front-.03,.026,.02,.013)
+      }
+      box(black,d*.618,lip+.157,front+.018,.349,.165,.074,0,0,d*.11);
+      line(fogLamp,.547,lip+.16,.724,lip+.169,.014,front-.027);
+      const yR=B*.78;
+      box(trim,d*.617,yR,rear-.014,.504,.183,.076);
+      if(id===27||id===20||open){
+        for(const X of [.501,.708])add(new T.TorusGeometry(id===27?.077:.056,.017,7,32),brake,d*X,yR,rear+.033)
+      }else if(off)box(brake,d*.79,yR-.044,rear+.03,.101,.329,.037);
+      else{
+        line(brake,round||exotic?0:.363,yR,.809,yR+.025,.02,rear+.035);
+        line(brake,.801,yR+.026,.684,yR-.053,.016,rear+.037);
+        if(exotic)line(brake,.69,yR+.006,.814,yR-.039,.016,rear+.038)
+      }
+      if(id===26)box(black,d*.184,nose*.532,front-.01,.327,.432,.066,0,0,d*.08);
+      if(exotic||id===25)box(trim,d*(W*.989),B*.611,.524,.043,.249,.404,-.47);
+      if(off)box(trim,d*.706,H+.061,-.027,.058,.053,1.49);
+      if(id===25||exotic)stem(trim,[.217,nose*.986,front+.09],[.468,B*.989,-1.15],.018)
+    }
+    box(cf,0,lip+.132,rear-.033,W*1.684,.181,.14);
+    box(cf,0,lip,front+.052,1.74,.073,.184);
+    box(black,0,lip+.18,front,.831,.306,.064);
+    if(!lod)for(let j=-7;j<=7;j++)box(metal,j*.051,lip+.179,front-.036,.008,.25,.016);
+    if(pick){
+      box(cf,0,B+.025,1.853,1.77,.035,1.59);
+      for(const d of [-1,1])box(trim,d*.983,B+.036,1.921,.091,.065,1.631);
+      box(body,0,B-.14,L,1.79,.335,.072)
+    }
+    if(id===23){
+      rod(tyre,[0,.991,L],[0,.991,L+.235],.399);
+      rod(metal,[0,.991,L+.225],[0,.991,L+.248],.228);
+      rod(cf,[0,.991,L+.247],[0,.991,L+.26],.159)
+    }
+    if(tune.splitter)box(trim,0,lip-.046,front-.085,W*1.94,.035,.24);
+    if(tune.wing||id===27||hatch){
+      const high=hatch?H+.032:B+(tune.wing?.277:.144),z=rear-(hatch?.551:.248);
+      for(const d of [-1,1])box(trim,d*.57,high-.09,z,.039,.184,.146);
+      box(trim,0,high,z,W*1.73,.049,.251,-.11)
+    }
+    if(tune.diffuser)for(let j=-4;j<=4;j++)box(trim,.156*j,lip-.041,rear-.094,.027,.161,.342,-.14);
+    if(tune.tailbar)box(brake,0,B*.789,rear+.043,W*1.642,.042,.022);
+    if(tune.led)box(glowTrim,0,lip+.025,L+.041,W*1.62,.028,.023);
+    const outlets=[];
+    for(const d of [-1,1]){
+      const p=[d*.562,lip+.075,L+.125];outlets.push(p);
+      rod(tune.tips?teal:metal,[d*.562,p[1],L-.107],p,tune.tips?.082:.064);
+      rod(black,p,[p[0],p[1],p[2]+.004],tune.tips?.071:.052)
+    }
+    if(!lod){
+      c.fillStyle='#e7e8d8';c.fillRect(221,461,536,110);c.fillStyle='#101524';c.font='bold 88px Arial';c.fillText('PV   '+(326+id*13),489,518);
+      c.fillStyle='#1133b2';c.fillRect(221,461,39,110);map.needsUpdate=true;
+      decal(0,lip+.302,L+.057,.488,.103,0,0,[221,461,536,110]);
+      if(pick||id===23)decal(0,nose*.73,front-.084,.676,.084,0,Math.PI,[0,0,1024,128]);
+      else decal(0,B*.87,L+.05,.274,.035,0,0,[0,0,1024,128])
+    }
+    finish(car);
+    car.userData={outlets,wheels,brake,lamp,fogLamp,lightX:.64,paintWidth:canvas.width};
+    return car
+  }
   function helmet(h,z,open){
     if(lod)return;
     for(const d of [-1,1]){
@@ -811,12 +982,31 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={},ci
   }
   for(const d of [-1,1]){
     if(!hyper){
-      if(!lod){
-        add(new T.TorusGeometry(.049,.006,6,36).scale(2.23,1,1),metal,d*lightX,lightY,lightZ-.048);
-        for(let j=-2;j<=2;j++)box(white,d*lightX+j*.027,lightY,lightZ-.083,.013,.038,.007)
+      const x=d*lightX,y=lightY,z=lightZ-.051;
+      const round=retro||old,sz=retro?.076:.058;
+      if(round){
+        egg(cf,x,y,z+.046,sz*1.14,sz*1.14,.087);
+        add(new T.TorusGeometry(sz,.009,8,36),old?trim:metal,x,y,z);
+        egg(lamp,x,y,z,sz,sz,.037);
+        if(!lod)for(let i=-2;i<=2;i++)box(white,x+i*.02,y,z-.033,.003,sz*1.37,.006)
+      }else{
+        const shape={
+          spark:[[.68,.17],[.9,.18],[.948,.257]],
+          gravity:[[.695,.262],[.929,.274],[.96,.141]],
+          env:[[.97,.119],[.907,.26],[.641,.235]],
+          will:[[.685,.189],[.814,.218],[.958,.221]],
+          silver:[[.632,.14],[.721,.145],[.838,.233],[.946,.259]],
+          audi:[[.677,.206],[.78,.206],[.844,.164],[.946,.215]],
+          papaya:[[.728,.166],[.948,.226],[.843,.261]]
+        }[kind]||[[.697,.195],[.921,.22]];
+        for(let j=1;j<shape.length;j++){
+          const edge=(q,dz)=>[q[0]*d,q[1],z+dz];
+          for(const [m,w,at] of [[cf,.034,.01],[metal,.022,-.007],[lamp,.012,-.021]])rod(m,edge(shape[j-1],at),edge(shape[j],at),w)
+        }
+        for(const a of shape)egg(lamp,a[0]*d,a[1],z-.02,.014,.014,.012);
+        rod(cf,[.843*d,.179,z+.016],[.82*d,.117,-2.36],.021);
+        if(precision)for(let j=0;j<4;j++)egg(lamp,(.754+j*.037)*d,.166,z-.011,.012,.014,.016)
       }
-      egg(cf,d*lightX,lightY,lightZ,.119,.052,.066);
-      egg(lamp,d*lightX,lightY,lightZ-.037,.105,.041,.046);
     }
     if(!hyper)egg(fogLamp,d*(lightX-.127),lightY-.072,lightZ-.029,.046,.032,.039);
     if(kind&&!hyper)egg(brake,d*(retro?.211:old?.31:.44),retro?.48:.35,retro?1.961:old?1.935:2.182,.087,.023,.037)

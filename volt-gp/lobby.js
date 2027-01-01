@@ -70,9 +70,9 @@ function connectDuel(code,host,pilot){
    if(m.k==='leave'||m.k==='busy'){disconnected(q,m.k==='busy'?'В лобби уже два пилота':'Соперник вышел');return}
    if(m.k==='hello'&&!q.remote){
      const x=m.pilot;
-     if(!x||!selectable.includes(x.id))return;
+     if(!x||!(selectable.includes(x.id)||q.pilot.free&&streetIds.includes(x.id)))return;
      if(!!x.free!==!!q.pilot.free){disconnected(q,'Разные режимы игры. Обновите страницу и откройте ссылку заново.');return}
-     if(!host&&x.free)q.pilot.stop=Number.isInteger(x.stop)&&x.stop>=0&&x.stop<6?x.stop:0;
+     if(!host&&x.free)q.pilot.stop=Number.isInteger(x.stop)&&x.stop>=0&&x.stop<portStops.length?x.stop:0;
      q.remote={name:cleanName(x.name)||'Пилот',id:x.id,style:publicStyle(x.style||{})};
      if(!host){
        if(!Number.isInteger(x.track)||!circuits[x.track]||![2,3,4,5].includes(x.laps))return;
@@ -185,7 +185,7 @@ function duelScreen(code=invitation(),free=!!code&&location.hash.startsWith('#dr
  const host=!code,link=code||token();
  let id=free?car:host&&!profile.track?8:profile.car,manual=profile.manual;
  const html='<p>'+(free?(host?'Порто-Венто · '+portStops[stop][0]+' · свободная езда вдвоём':'Друг приглашает вас в Порто-Венто. Выберите болид для свободной езды.'):host?circuits[profile.track].name+' · '+lapLabel(profile.laps)+' · 1 на 1':'Друг приглашает вас на гонку. На первом этапе у всех Rosso 19. Для других этапов выберите болид.')+'</p>'+
- '<div class="form"><label>Ваш ник<input id="nickname" autocomplete="off" maxlength="16" placeholder="Пилот" /></label><label>Машина<select id="duelCar">'+(!free&&host&&!profile.track?[8]:availableCars()).map(i=>'<option value="'+i+'">'+cars[i][0]+'</option>').join('')+'</select></label><label>Коробка передач<select id="duelShift"><option>Автомат</option><option>Ручная</option></select></label></div>'+
+ '<div class="form"><label>Ваш ник<input id="nickname" autocomplete="off" maxlength="16" placeholder="Пилот" /></label><label>Машина<select id="duelCar">'+(!free&&host&&!profile.track?[8]:free?garageCars():availableCars()).map(i=>'<option value="'+i+'">'+cars[i][0]+'</option>').join('')+'</select></label><label>Коробка передач<select id="duelShift"><option>Автомат</option><option>Ручная</option></select></label></div>'+
  '<div id="inviteBox" hidden><div class="invite"><input id="url" readonly aria-label="Ссылка на лобби"/><button id="copy">Копировать</button></div></div><div id="pair"></div><p id="connection">Соединение через WebRTC. Не закрывайте вкладку. Делитесь ссылкой только с другом.</p><button class="secondary" id="retry" hidden>Повторить подключение</button>';
  openDialog('duel',host?'Лобби':'Приглашение',html,[[host?'Создать лобби':'Войти в лобби',enter],['Назад',()=>{shutdown();clearLink();closeDialog()}]]);
  const btn=$('dialog').querySelector('.primary');btn.id='joinBtn';
@@ -239,7 +239,7 @@ function broadcastPose(force=false){
  room.sent=Date.now();
  if(race.free){
    const r=race;
-   send({k:'trip',p:[++room.seq,r.px,r.pz,r.head,r.v,r.ax,r.az,r.slip,r.steer,+r.boosting,+(!!held.brake||r.hand),+r.lights,+r.fogs]});return
+   send({k:'trip',city:trafficPacket(r),p:[++room.seq,r.px,r.pz,r.head,r.v,r.ax,r.az,r.slip,r.steer,+r.boosting,+(!!held.brake||r.hand),+r.lights,+r.fogs]});return
  }
  const scale=1-clamp(race.tr.curve(race.s)*race.x,-.32,.32);
  send({k:'pose',time:race.time,forward:race.v*Math.cos(race.angle+race.slip)/scale,sideways:race.dx,boost:!!race.boosting,p:[++room.seq,race.s,race.x,race.v,race.angle,race.finish||0,+(!!held.brake||race.hand),+race.lights,+race.fogs]})

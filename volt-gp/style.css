@@ -475,3 +475,25 @@ header nav{gap:clamp(.65em,1.3vw,2em)}
  #tourHud{font-size:2.43vh}
  #hud.freeTour #accessories{top:20vh}
 }
+#catalogs{display:flex;padding:.2em;border-radius:9px;background:#0d1629dc;gap:.22em;align-items:center;font-size:.88em}
+#catalogs button{height:2.4em;font-weight:720;padding:0 1.15em;border-radius:7px;white-space:nowrap;color:#c3d3ec}
+#catalogs button[aria-pressed=true]{color:#111b2d;background:#fff}
+#catalogs #cityStore[aria-pressed=true]{background:#8ff6ee}
+#carInfo.street h1{font-size:min(3.92vw,6.2vh)}
+#carInfo.street .over{color:#9dfbf2}
+#stops{grid-template-columns:repeat(2,minmax(0,1fr))}
+#stops button{gap:.44em;font-size:.8em;padding:.35em .53em;text-align:left}
+#stops i{flex-shrink:0}
+#stops [data-drift="1"] i{color:#ffcd76;border:1px solid #ffbd51}
+#portIntro{font-size:.87em}
+#toDealer,.repair20{width:100%;margin:.53em 0;min-height:2.6em;background:#1a414c;color:#a8fffb;border-radius:8px;font-weight:760;font-size:.89em}
+#wanted{display:block;color:#ffda8b;font-weight:850;font-size:.9em;margin-top:.12em}
+#hud.freeTour:has(#wanted:not([hidden])) #accessories{margin-top:1.55em}
+#hud.freeTour.drowned #fx{background:linear-gradient(180deg,#0f638977,#052642fa)}
+#hud.freeTour.drowned #signal{font-size:min(5vw,7.3vh);white-space:nowrap}
+#hud.freeTour.drowned #hint{background:#121d34dc;border-radius:.65em;padding:.65em}
+@media(max-aspect-ratio:1/1),(max-height:570px){
+ #catalogs{font-size:.75em}#catalogs button{padding:0 .55em}
+ #carInfo.street h1{font-size:min(7vw,4.2vh)}
+ #stops button{font-size:.78em}
+}

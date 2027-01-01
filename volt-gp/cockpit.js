@@ -13,8 +13,12 @@ const cockpits=Array(8).concat([
  [.962,'wing','#ff982c',0,230,.72,'#f57812'],
  [1.027,'gt','#32beff',4,246,.66,'#145794']
 ]);
+for(const i of streetIds){
+ const s=streetSpecs[i-20];
+ cockpits[i]=[s[10]+.249,'gt',s[2],i%3,223+i%5*7,.67+i%4*.06,s[3]]
+}
 function cabinMirrors(w,h,id){
- const old=id===8||id===9,gt=id===17,slim=w<h;
+ const old=id===8||id===9,gt=id===17||id>=20,slim=w<h;
  const width=Math.round(Math.min(w*(slim?.276:.186),h*(old?.264:.326)));
  const height=Math.round(width/(old?2.16:gt?2.61:2.48));
  const pad=Math.round(w*(slim?.04:gt?.048:old?.092:.07)),y=Math.round(h*(slim?.48:gt?.472:old?.428:.415));
@@ -524,7 +528,7 @@ function drawInterior(view,r,el,t){
    rig?.base?.remove?.();rig?.visor?.remove?.();
    const c=canvas(w,h);
    c.scale(k,k);paintCabin(c,W,r,!view.renderer,true);c.setTransform(1,0,0,1,0,0);
- const old=r.id===8||r.id===9,gt=r.id===17;
+ const old=r.id===8||r.id===9,gt=r.id===17||r.id>=20;
  for(const m of cabinMirrors(w,h,r.id)){
    const {x,y,width:a,height:b,side:d}=m;
    const trim=cockpits[r.id][2],rim=b*.11,rad=b*(old?.47:gt?.135:.26);

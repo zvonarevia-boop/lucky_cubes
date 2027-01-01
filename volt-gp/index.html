@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b1019">
 <title>VOLT GP — Формульные гонки</title>
-<meta name="description" content="Исследуй Порто-Венто с другом по ссылке, дрифтуй и гоняйся на десяти трассах. 10 машин, от ретро до гиперкара.">
+<meta name="description" content="Исследуй Порто-Венто с другом по ссылке, дрифтуй и гоняйся на десяти трассах. 10 болидов и 10 городских машин.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -67,7 +67,7 @@
    <div id="partsList"></div>
  </section>
  <footer>
-  <div class="choice"><div class="picker"><div class="small" id="caption"></div><div id="paging"><button id="prev" aria-label="Назад по списку"><svg><use href="#chev"/></svg></button><span id="pageNo"></span><button id="next" aria-label="Вперёд по списку"><svg><use href="#chev"/></svg></button></div></div><div id="items"></div></div>
+  <div class="choice"><div class="picker"><div id="catalogs" hidden><button id="raceStore">Болиды</button><button id="cityStore">Городские авто</button></div><div class="small" id="caption"></div><div id="paging"><button id="prev" aria-label="Назад по списку"><svg><use href="#chev"/></svg></button><span id="pageNo"></span><button id="next" aria-label="Вперёд по списку"><svg><use href="#chev"/></svg></button></div></div><div id="items"></div></div>
   <div class="action"><button id="current"></button><button class="primary" id="go"></button></div>
  </footer>
 </main>
@@ -79,7 +79,7 @@
   <div class="pos"><b id="position">8</b><span id="field">/ 8</span></div>
   <div><small>Круг <b id="lap">1 / 2</b></small><div id="time">00:00.000</div></div>
  </div>
- <div id="tourHud" hidden><button id="atlasBtn" title="Карта"><svg viewBox="0 0 24 24"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></svg><span id="mapKey">M</span></button><div><b id="district"></b><small id="driftScore"></small></div></div>
+ <div id="tourHud" hidden><button id="atlasBtn" title="Карта"><svg viewBox="0 0 24 24"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></svg><span id="mapKey">M</span></button><div><b id="district"></b><small id="driftScore"></small><small id="wanted" hidden></small></div></div>
  <div class="topright">
   <button class="round sound" aria-label="Звук"><svg><use href="#audio"/></svg></button>
   <button id="cam" class="round" aria-label="Сменить камеру"><svg><use href="#camera"/></svg></button>
@@ -111,5 +111,5 @@
 </section>
 <div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true"></section></div>
 <div id="loading"><span class="loadmark">Minecraft<sup>TM</sup></span><div class="brand">VOLT<em>GP</em></div><div class="loader"></div></div>
-<script src="three.min.js"></script><script src="race.js?v=17"></script><script src="art.js?v=17"></script><script src="car.js?v=18"></script><script src="world.js?v=18"></script><script src="fallback.js?v=18"></script><script src="effects.js?v=17"></script><script src="peerjs.min.js?v=4"></script><script src="lobby.js?v=17"></script><script src="cockpit.js?v=17"></script><script src="workshop.js?v=17"></script><script src="coast.js?v=17"></script><script src="coast-view.js?v=17"></script><script src="coast-lite.js?v=17"></script><script src="game.js?v=19"></script>
+<script src="three.min.js"></script><script src="race.js?v=17"></script><script src="art.js?v=17"></script><script src="car.js?v=20"></script><script src="world.js?v=20"></script><script src="fallback.js?v=20"></script><script src="effects.js?v=20"></script><script src="peerjs.min.js?v=4"></script><script src="lobby.js?v=20"></script><script src="cockpit.js?v=20"></script><script src="workshop.js?v=20"></script><script src="coast.js?v=20"></script><script src="coast-view.js?v=20"></script><script src="coast-lite.js?v=20"></script><script src="game.js?v=20"></script>
 </body></html>
