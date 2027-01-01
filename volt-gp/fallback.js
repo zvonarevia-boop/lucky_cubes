@@ -51,23 +51,33 @@ function carSprite(id,angle,front,width){
 class LiteView {
  constructor(el){this.el=el;this.c=el.getContext('2d');this.quality=1;this.sprites={};this.road=asphalt()}
  load(i,id){
-   if(i!==this.index){this.tr=circuits[i];this.index=i;this.sky=panorama(i);this.tree=nature(i);this.ad=branding()}
+   if(i!==this.index){this.tr=circuits[i];this.index=i;
+     const sky=canvas(3072,416),tree=canvas(144,216);
+     sky.drawImage(panorama(i),0,0,6144,832,0,0,3072,416);this.sky=sky.canvas;
+     tree.drawImage(nature(i),0,0,144,216);this.tree=tree.canvas;
+     this.ad=branding();
+     if(typeof createImageBitmap==='function')for(const k of ['sky','tree','ad']){
+       const original=this[k];
+       createImageBitmap(original).then(pic=>{if(this[k]===original)this[k]=pic;else pic.close()}).catch(()=>{})
+     }
+   }
    this.id=id
  }
  size(race=false){
-  const k=Math.min(devicePixelRatio,1.7,1700/innerWidth)*(race?this.quality:1);
-  this.w=this.el.width=Math.round(innerWidth*k);this.h=this.el.height=Math.round(innerHeight*k)
+  const k=Math.min(devicePixelRatio,1.7,(race?1150:1700)/innerWidth)*(race?this.quality:1);
+  this.lastS=null;this.w=this.el.width=Math.round(innerWidth*k);this.h=this.el.height=Math.round(innerHeight*k)
  }
  grid(r){
-   this.size(true);
+   this.size(true);this.lastS=null;
    for(const i of [this.id,...r.bots.map(o=>o.id)])if(!this.sprites[i]||i===this.id)this.sprites[i]=carSprite(i,0,false,i===this.id?680:226)
  }
  backdrop(theta,hi){
    const {w,h,c,sky}=this;
    const unit=Math.max(w/1970,h/1140);
-   const area=w/unit,src=wrap(3100-theta*978-area/2,sky.width);
-   c.fillStyle=this.tr.haze;c.fillRect(0,0,w,h);
-   for(let i=0;i<2;i++)c.drawImage(sky,(sky.width*i-src)*unit,hi-832*unit,sky.width*unit,sky.height*unit)
+   const area=w/(unit*2),src=wrap(1550-theta*489-area/2,sky.width),sy=hi/(unit*2);
+   const chunk=Math.min(area,sky.width-src),dw=Math.ceil(chunk*unit*2);
+   c.drawImage(sky,src,416-sy,chunk,sy,0,0,dw,hi+1);
+   if(dw<w)c.drawImage(sky,0,416-sy,area-chunk,sy,dw,0,w-dw,hi+1)
  }
  menu(angle=0){
    this.size();let {w,h,c}=this;
@@ -89,7 +99,9 @@ class LiteView {
    c.drawImage(sprite,cx-bw*.5,cy-bh*.5,bw,bh)
  }
  drive(r,brake,high){
-   const {c,w,h,tr}=this,far=high||w<h,back=far?9.8:6.25,hi=h*.32;
+   if(this.lastS===r.s&&this.lastCam===high&&this.lastBrake===brake)return;
+   this.lastS=r.s;this.lastCam=high;this.lastBrake=brake;
+   const {c,w,h,tr}=this,far=high||w<h,back=far?(high?10.6:8.85):6.25,hi=h*.32;
    const a=tr.at(r.s-back,r.x),focal=h*.91,eye=far?3.5:2.3;
    this.backdrop(a.yaw,hi);c.fillStyle=tr.green;c.fillRect(0,hi,w,h);
    const project=(s,x,y)=>{
@@ -118,7 +130,10 @@ class LiteView {
    }
    for(const [i,x,y,t,u,v,g,s] of rows){
      for(let d of [-1,1]){
-       if(i%2===0){const size=10+Math.sin(i*17)*3;c.drawImage(this.tree,x+16*t*d-4*t,y-size*t,7*t,size*t)};
+       if(i%3===0){
+         const size=10+Math.sin(i*17)*3,tx=x+16*t*d-4*t;
+         if(tx<w&&tx+7*t>0)c.drawImage(this.tree,tx,y-size*t,7*t,size*t)
+       }
        const b=x+11.8*t*d,e=u+11.8*g*d;
        polygon(c,[b,y,b,y-t,e,v-g,e,v],'#596376');
        polygon(c,[b,y-t,b,y-.87*t,e,v-.87*g,e,v-g],'#e8e8ec');
@@ -128,11 +143,13 @@ class LiteView {
      for(const o of bots)if(o.d>=s-r.s+back&&o.d<s-r.s+back+3){
        const p=project(r.s+o.d-back,o.x,0);if(!p)continue;
        const img=this.sprites[o.id],b=p[2]*2.33;
+       c.fillStyle='#111827a0';c.beginPath();c.ellipse(p[0],p[1]+b*.03,b*.55,b*.11,0,0,tau);c.fill();
        c.drawImage(img,p[0]-b/2,p[1]-b*.56,b,b*.64)
      }
    }
    const img=this.sprites[this.id],b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
    c.save();c.translate(w/2,h*.85);c.scale(1,.3);glow(c,0,0,b*.67,'#020409fb');c.restore();
-   c.drawImage(img,(w-b)/2,h*.85-bh,b,bh)
+   c.drawImage(img,(w-b)/2,h*.85-bh,b,bh);
+   if(brake&&r.v>0)glow(c,w/2,h*.85-bh*.15,b*.1,'#ff2600fa')
  }
 }

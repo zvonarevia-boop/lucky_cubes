@@ -119,7 +119,7 @@ function start(){
  race=new Race(profile.track,profile.car,profile.manual);
  view.grid(race);
  $('hud').hidden=false;$('menu').hidden=true;
- count=3;lastCount=4;pending=0;state='race';clock=0;
+ count=3;lastCount=4;pending=0;state='race';clock=0;lag=0;
  updateHud();view.drive(race,false,profile.high)
 }
 function resume(){closeDialog();state='race';clock=0;audioInit()}
@@ -179,7 +179,8 @@ function updateHud(){
  const r=race,manual=r.manual,shiftUp=manual&&r.rpm>.948&&r.gear<8;
  $('speed').textContent=Math.round(r.v*3.6);$('position').textContent=r.place;$('time').textContent=fmt(r.time);$('lap').textContent=r.lap+' / '+laps;
  $('gearNum').textContent=(manual?'M':'A')+r.gear;
- $('signal').textContent=count>0?Math.ceil(count):r.time<.79?'СТАРТ':'';
+ const label=count>0?String(Math.ceil(count)):r.time<.79?'СТАРТ':'';
+ if($('signal').textContent!==label)$('signal').textContent=label;
  let hint='';
  if(count>0||r.time>1&&r.v<1)hint=matchMedia('(pointer:coarse)').matches?'Удерживайте газ':'Газ  W / ↑    ·    Руль  A / D';
  else if(shiftUp)hint='Повысьте передачу  +';
@@ -187,7 +188,7 @@ function updateHud(){
  else if(Math.abs(r.x)>7.55)hint='Вернитесь на трассу';
  else if(r.lastLap&&r.time-r.lapStart<2.8)hint='Последний круг   ·   '+fmt(r.lastLap);
  else if(r.v>r.tr.limit(r.s+27)*1.5)hint=r.tr.curve(r.s+27)>0?'Тормозите   →':'←   Тормозите';
- $('hint').textContent=hint;
+ if($('hint').textContent!==hint)$('hint').textContent=hint;
  for(let b of all('[data-key]'))b.classList.toggle('pressed',!!held[b.dataset.key]);
  drawMap();drawDial()
 }
@@ -196,18 +197,24 @@ function frame(now){
  requestAnimationFrame(frame);
  if(state!=='race')return;
  const delta=clock?(now-clock)/1000:0;clock=now;
- if(delta>.036&&count<1&&view.quality>.62){
-   if(++lag>28){view.quality*=.8;view.size(true);lag=0}
+ if(delta>.036&&count<1&&view.quality>.62&&race.v>0){
+   if(++lag>13){view.quality*=.8;view.size(true);lag=0}
  }else lag=Math.max(0,lag-1);
- const dt=Math.min(.14,delta),gas=!!held.gas,brake=!!held.brake;
+ const dt=Math.min(.5,delta),gas=!!held.gas,brake=!!held.brake;
  if(count>0){
-   count-=dt;
+   count-=Math.min(1,delta);
    if(lastCount!==Math.ceil(count)){lastCount=Math.ceil(count);beep(count>0?475:990)}
  }else{
    pending+=dt;
    while(pending>=1/120){race.tick(1/120,gas,brake,(held.right||0)-(held.left||0));pending-=1/120}
  }
- engine(count>0&&gas?.57:race.rpm,gas);updateHud();view.drive(race,brake,profile.high);
+ engine(count>0&&gas?.57:race.rpm,gas);
+ if(count>0){
+   const label=String(Math.ceil(count));
+   if($('signal').textContent!==label)$('signal').textContent=label;
+   return
+ }
+ updateHud();view.drive(race,brake,profile.high);
  if(race.finished)finish()
 }
 window.addEventListener('resize',()=>{if(!view)return;if(state==='menu')view.menu(angle);else{view.size(true);view.drive(race,false,profile.high)}});
