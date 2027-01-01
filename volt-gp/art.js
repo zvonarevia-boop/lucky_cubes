@@ -21,6 +21,15 @@ function panorama(index,thumb=false){
  }
  glow(c,sun,sy,510,dusk?'#ffaf4288':'#fff5b590');glow(c,sun,sy,184,'#fff6ced6');
  c.fillStyle='#fffee9';c.beginPath();c.arc(sun,sy,dusk?43:23,0,tau);c.fill();
+ if(tr.id===5||tr.id===3||tr.id===7){
+   c.fillStyle=grad(c,0,0,0,835,...tr.sky);c.fillRect(0,0,w,835);
+   for(let j=0;j<(thumb?35:220);j++){
+     const x=rand()*w,y=420+rand()*243,s=110+rand()*245;
+     c.save();c.translate(x,y);c.scale(1,.34);
+     for(let k=0;k<8;k++)glow(c,(rand()-.5)*s*2,rand()*s*.61,(rand()*.63+.25)*s,j%3?'#1a324127':'#c6def54a');
+     c.restore()
+   }
+ }
  const colors=[['#97b6cd','#6387a0','#3e667a','#244151'],['#dc8792','#ad6574','#814c63','#42354c'],['#998eb7','#766e98','#55537c','#383a61']][tr.biome];
  const peaks=thumb?[240]:[470,1410,2470,3620,4800,5680];
  for(let j=0;j<4;j++){
@@ -61,12 +70,12 @@ function panorama(index,thumb=false){
      c.fillStyle='#ffca7e';for(let u=x+6;u<x+b;u+=6)for(let v=y+4;v<826;v+=8)if(rand()>.74)c.fillRect(u,v,3,2);
    }
  }
- glow(c,sun,sy,283,'#ffecab57');
+ if(index<=2||index===4)glow(c,sun,sy,283,'#ffecab57');
  if(tr.id===6){
    c.fillStyle='#10123595';c.fillRect(0,0,w,h);
    for(let j=0;j<w*1.6;j++){c.fillStyle=j%3?'#fff0a7':'#6addff';c.fillRect(rand()*w,731+rand()*99,2,4)}
  }
- if(tr.fog>.01){c.fillStyle=tr.haze+(tr.id===3?'ba':'58');c.fillRect(0,0,w,h)}
+ if(tr.fog>.01&&tr.id!==6){c.fillStyle=tr.haze+(tr.id===3?'ba':'58');c.fillRect(0,0,w,h)}
  if(thumb){
    const b=canvas(560,230);b.drawImage(c.canvas,0,439,w,463,0,0,560,230);
    b.fillStyle=dusk?'#8f5a46':'#697e3e';b.fillRect(0,192,560,40);
@@ -76,21 +85,30 @@ function panorama(index,thumb=false){
  }
  return c.canvas
 }
+let asphaltAtlas;
 function asphalt(){
- const c=canvas(1024,1024),r=randomSource(1953),a=c.createImageData(1024,1024),lines=Array.from({length:1024},()=>r()*9);
- for(let y=0,i=0;y<1024;y++)for(let x=0;x<1024;x++,i+=4){
-   const v=95+lines[x]+(r()-.5)*59+Math.sin(.019*x)*3+Math.sin(.023*y)*2+Math.cos(6.283*x/1024*13)*2-(r()<.023?31:0);
+ if(asphaltAtlas)return asphaltAtlas;
+ const n=2048,c=canvas(n,n),r=randomSource(1953),a=c.createImageData(n,n),lines=Array.from({length:n},()=>r()*9);
+ for(let y=0,i=0;y<n;y++)for(let x=0;x<n;x++,i+=4){
+   const v=90+lines[x]+(r()-.5)*63+Math.sin(.0092*x)*3+Math.sin(.01227*y)*2+Math.cos(tau*x/n*13)*2-(r()<.032?39:0);
    a.data[i]=v;a.data[i+1]=v+2;a.data[i+2]=v+6;a.data[i+3]=255
  }
- c.putImageData(a,0,0);
+ c.putImageData(a,0,0);c.scale(2,2);
  for(let x of [167,247,379,589,702,782]){
-   for(let i=0;i<90;i++){c.fillStyle='#19172608';c.fillRect(x+r()*42-21,0,r()*4+1,1024)}
+   for(let i=0;i<130;i++){c.fillStyle='#19172608';c.fillRect(x+r()*42-21,0,r()*4+1,1024)}
  }
- for(let i=0;i<12;i++){
+ for(let i=0;i<22;i++){
    c.strokeStyle='#17182212';c.lineWidth=r()*9+3;let x=r()*970,y=r()*650;
    c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x,y+160,x+r()*80-40,y+r()*290+54);c.stroke()
  }
- return c.canvas
+ for(let j=0;j<68;j++){
+   const x=r()*989+14,y=r()*947+38;
+   for(let i=0;i<70;i++){
+     c.fillStyle=i%6?'#1d192058':'#eadbcb68';
+     c.fillRect(x+(r()+r()-1)*31,y+(r()+r()-1)*59,.4+r()*1.8,.6+r()*3)
+   }
+ }
+ asphaltAtlas=c.canvas;return asphaltAtlas
 }
 function nature(index){
  const c=canvas(512,768),r=randomSource(index*93+4);

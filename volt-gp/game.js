@@ -127,7 +127,10 @@ let binding='';
 function setupKeys(){
  binding='';
  const items=Object.keys(defaults).map(k=>'<label>'+labels[k]+'<button class="bind" data-bind="'+k+'">'+keyName(profile.keys[k])+'</button></label>').join('');
- openDialog('keys','Управление','<p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
+ openDialog('keys','Настройки','<label class="quality">Разрешение графики<select id="quality"><option value="auto">Авто · до 2K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><p id="resolution"></p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
+ const menu=$('quality');menu.value=profile.renderMode||'auto';
+ const readout=()=>{$('resolution').textContent='Кадр '+view.el.width+' × '+view.el.height+' · '+(menu.value==='auto'?'Разрешение в гонке зависит от частоты кадров.':'Фиксированное качество с учётом пропорций экрана.')};
+ menu.onchange=()=>{profile.renderMode=menu.value;save();view.quality=1;view.menu(angle);readout()};readout();
  all('[data-bind]').forEach(b=>b.onclick=()=>{
    all('[data-bind]').forEach(n=>{n.classList.remove('edit');n.textContent=keyName(profile.keys[n.dataset.bind])});
    binding=b.dataset.bind;b.textContent='…';b.classList.add('edit');$('keyTip').textContent=labels[binding]+' · нажмите новую клавишу'
@@ -301,7 +304,7 @@ all('[data-gear]').forEach(b=>b.onpointerdown=e=>{e.preventDefault();shift(+b.da
 function drawMap(){
  const c=$('map').getContext('2d'),tr=race.tr,s=Math.min(372/tr.w,278/tr.h);
  const pt=p=>[215+(p.x-tr.minX-tr.w/2)*s,165+(p.z-tr.minZ-tr.h/2)*s];
- c.clearRect(0,0,430,330);c.lineJoin='round';c.beginPath();
+ c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,430,330);c.lineJoin='round';c.beginPath();
  for(let i=0;i<tr.ps.length;i+=6)c.lineTo(...pt(tr.ps[i]));
  c.closePath();c.strokeStyle='#0a0c17cd';c.lineWidth=21;c.stroke();c.lineWidth=9;c.strokeStyle='#fff';c.stroke();
  function dot(o,rad,col){c.beginPath();c.arc(...pt(tr.at(o.s)),rad,0,tau);c.fillStyle=col;c.fill();c.lineWidth=4;c.strokeStyle='#121826';c.stroke()}
@@ -309,7 +312,7 @@ function drawMap(){
 }
 function drawDial(){
  const c=$('dial').getContext('2d');
- c.clearRect(0,0,500,310);glow(c,250,222,228,'#040a16f4');
+ c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,500,310);glow(c,250,222,228,'#040a16f4');
  for(let i=0;i<36;i++){
    let t=Math.PI*.88+i*.108;
    c.beginPath();c.arc(250,237,203,t,t+.087);c.lineWidth=i%3?16:23;
@@ -340,10 +343,13 @@ function updateHud(){
 let lag=0;
 function frame(now){
  requestAnimationFrame(frame);
+ if(state==='menu'&&!dialog&&!document.hidden&&view instanceof View&&now-(view.lastPreview||0)>66){
+   view.lastPreview=now;view.world.userData.advance(now*.001,null,null);view.render()
+ }
  if(state!=='race')return;
  const delta=clock?Math.max(0,(now-clock)/1000):0;clock=now;
- if(delta>.036&&count<1&&view.quality>.62&&race.v>0){
-   if(++lag>13){view.quality*=.8;view.size(true);lag=0}
+ if((!profile.renderMode||profile.renderMode==='auto')&&delta>.036&&count<2.8&&view.quality>.62){
+   if(++lag>10){view.quality=Math.max(.52,view.quality*(delta>.08?.68:.8));view.size(true);lag=0}
  }else lag=Math.max(0,lag-1);
  const dt=Math.min(.5,delta),gas=!!held.gas,brake=!!held.brake;
  if(count>0){
@@ -351,7 +357,7 @@ function frame(now){
    if(lastCount!==Math.ceil(count)){lastCount=Math.ceil(count);beep(count>0?475:990)}
    if(count>0){
      engine(gas?.57:race.rpm,gas);
-     $('signal').textContent=String(Math.ceil(count));return
+     $('signal').textContent=String(Math.ceil(count));view.drive(race,false,profile.high);return
    }
  }
  if(race.online){

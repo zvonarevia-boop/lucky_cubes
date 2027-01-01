@@ -227,3 +227,8 @@ nav{gap:2.2vw}#lobby svg{color:#ff4656}
  .livery span{font-size:.77em}
  #hint{font-size:min(3.35vw,15px)}
 }
+
+#dialog .quality{display:flex;align-items:center;justify-content:space-between;font-weight:700;gap:12px}
+#dialog .quality select{margin:0;width:auto;max-width:60%;font-weight:600}
+#dialog #resolution{font-size:.82em;color:#bbc3d2}
+#dialog h3{margin:.9em 0 .45em}

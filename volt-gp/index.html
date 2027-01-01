@@ -7,7 +7,7 @@
 <title>VOLT GP — Формульные гонки</title>
 <meta name="description" content="Гоняйся с другом по ссылке или с семью соперниками на восьми трассах. В гараже 16 машин, от ретро до гиперкара.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -46,7 +46,7 @@
   <div class="tools"><span id="cash"><i class="coin"></i><b id="balance">0</b></span>
    <button class="sound round" aria-label="Звук"><svg><use href="#audio"/></svg></button>
    <button id="fullscreen" class="round" aria-label="На весь экран"><svg><use href="#full"/></svg></button>
-   <button class="round" id="tips" title="Управление и горячие клавиши" aria-label="Настроить управление"><svg><use href="#help"/></svg></button>
+   <button class="round" id="tips" title="Графика и управление" aria-label="Настроить графику и управление"><svg><use href="#help"/></svg></button>
   </div>
  </header>
  <section class="info" id="raceInfo">
@@ -66,7 +66,7 @@
  </footer>
 </main>
 <section id="hud" hidden>
- <canvas id="fx"></canvas>
+ <div id="fx"></div>
  <div class="topleft">
   <div class="pos"><b id="position">8</b><span id="field">/ 8</span></div>
   <div><small>Круг <b id="lap">1 / 2</b></small><div id="time">00:00.000</div></div>
@@ -81,7 +81,7 @@
   <button id="fogBtn" aria-label="Противотуманные фары" title="Противотуманки" class="round"><svg><use href="#fogs"/></svg></button>
   <button id="resetBtn" aria-label="На трассу" title="На трассу" class="round"><svg><use href="#restore"/></svg></button>
  </div><div id="peerName" hidden></div>
- <canvas id="map" width="430" height="330"></canvas>
+ <canvas id="map" width="860" height="660"></canvas>
  <div id="signal"></div>
  <div id="hint"></div>
  <div class="drivepad left">
@@ -89,7 +89,7 @@
   <button data-key="right" aria-label="Направо"><svg><use href="#chev"/></svg></button>
  </div>
  <div class="dash">
-  <canvas id="dial" width="500" height="310"></canvas>
+  <canvas id="dial" width="1000" height="620"></canvas>
   <div id="gearNum"></div><b id="speed">0</b><small>км/ч</small>
  </div>
  <div class="drivepad right">
@@ -101,5 +101,5 @@
 </section>
 <div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true"></section></div>
 <div id="loading"><div class="brand">VOLT<em>GP</em></div><div class="loader"></div></div>
-<script src="three.min.js"></script><script src="race.js?v=4"></script><script src="art.js?v=4"></script><script src="car.js?v=4"></script><script src="world.js?v=4"></script><script src="fallback.js?v=4"></script><script src="effects.js?v=4"></script><script src="peerjs.min.js?v=4"></script><script src="lobby.js?v=5"></script><script src="game.js?v=5"></script>
+<script src="three.min.js"></script><script src="race.js?v=4"></script><script src="art.js?v=6"></script><script src="car.js?v=6"></script><script src="world.js?v=6"></script><script src="fallback.js?v=6"></script><script src="effects.js?v=6"></script><script src="peerjs.min.js?v=4"></script><script src="lobby.js?v=5"></script><script src="game.js?v=6"></script>
 </body></html>
