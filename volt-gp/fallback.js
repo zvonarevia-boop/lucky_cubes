@@ -1,6 +1,13 @@
 'use strict';
 // WebGL-free renderer. Rasterize the same car meshes to reusable sprites with
 // a depth buffer and interpolated vertex lighting, then project the circuit.
+// Interpolate two cached coat samples. Keep glass, decals, wheels and
+// transparent pixels out of the second layer, even on CPU-only devices.
+const filmLayers=new WeakMap();
+function paintLayer(c,img,t,x,y,w,h){
+ const overlay=filmLayers.get(img);if(!overlay)return;
+ c.save();c.globalAlpha*=.5+.5*Math.sin(t*.83);c.drawImage(overlay,x,y,w,h);c.restore()
+}
 function carSprite(id,angle,front,width,parts={},ports=null){
  const car=makeCar(...tuned(id,parts).slice(1,4),id%3,width<300,id,width>=1900&&globalThis.navigator?.deviceMemory>=8?8:4,parts);
  const camera=new T.PerspectiveCamera(front?27:38,1,.05,30);
@@ -11,6 +18,7 @@ function carSprite(id,angle,front,width,parts={},ports=null){
 }
 function rasterModel(car,camera,width,ports=null){
  camera.updateMatrixWorld();car.updateMatrixWorld();
+ let flip=false;
  const pts=[],light=new T.Vector3(-.2,.9,.42).normalize(),eye=camera.position.clone().normalize(),half=eye.clone().add(light).normalize();
  let u=2,v=2,x=-2,y=-2;
  car.traverse(o=>{
@@ -35,8 +43,15 @@ function rasterModel(car,camera,width,ports=null){
      const ao=clamp(.65+.9*p.y,.61,1);
      const dim=m.userData.neon?1.32:(.41+.515*Math.max(n.dot(light),0)+n.y*.23+.107*soft)*ao;
      const bright=m.userData.neon?.108:(gloss+rim*.36+env+(n.y>.65?.053:0))*ao;
+     let rgb=base,other;
+     if(m.userData.film){
+       const ph=p.z*1.41+p.x*.43+(1-facing)*2.85+.81*(n.x*camera.matrixWorld.elements[0]+n.z*camera.matrixWorld.elements[2]);
+       const [r,g,b]=coatPalette(m.userData.film,ph-.94,base);
+       rgb={r,g,b};other=coatPalette(m.userData.film,ph+1.18,base);flip=true
+     }
      p.project(camera);u=Math.min(p.x,u);v=Math.min(-p.y,v);x=Math.max(p.x,x);y=Math.max(-p.y,y);
-     arr.push([p.x,-p.y,p.z,(base.r*dim+bright*.949)*255,(base.g*dim+bright)*255,(base.b*dim+bright*1.065)*255,uv?.getX(j),uv?.getY(j)])
+     arr.push([p.x,-p.y,p.z,(rgb.r*dim+bright*.949)*255,(rgb.g*dim+bright)*255,(rgb.b*dim+bright*1.065)*255,uv?.getX(j),uv?.getY(j)])
+     if(other)arr[arr.length-1].push((other[0]*dim+bright*.949)*255,(other[1]*dim+bright)*255,(other[2]*dim+bright*1.065)*255)
    }
    pts.push({arr,idx:o.geometry.index.array,map:m.map?.image})
  });
@@ -46,6 +61,7 @@ function rasterModel(car,camera,width,ports=null){
    ports.push([((pv.x-u)*scale+1)/width,((-pv.y-v)*scale+1)/h])
  }
  const z=new Float32Array(width*h).fill(10),data=im.data;
+ const alt=flip?c.createImageData(width,h):null;
  const pixels=new Map();
  for(const {arr,idx,map} of pts){
    if(map&&!pixels.has(map)){
@@ -66,9 +82,17 @@ function rasterModel(car,camera,width,ports=null){
        if(tex&&tex[ti+3]<120)continue;
        z[i]=dep;
        for(let k=0;k<3;k++)data[i*4+k]=tex?tex[ti+k]:a[k+3]*g+t*b[k+3]+f*d[k+3];
+       if(alt){
+         if(a.length>8)for(let k=0;k<3;k++)alt.data[i*4+k]=a[k+8]*g+t*b[k+8]+f*d[k+8];
+         alt.data[i*4+3]=a.length>8?255:0
+       }
        data[i*4+3]=255
      }
    }
+ }
+ if(alt){
+   const b=canvas(width,h);b.putImageData(alt,0,0);
+   filmLayers.set(c.canvas,b.canvas)
  }
  c.putImageData(im,0,0);free(car);
  for(const map of pixels.keys())map.width=map.height=1;
@@ -124,9 +148,10 @@ class LiteView {
  constructor(el){this.el=el;this.c=el.getContext('2d',{alpha:false,desynchronized:true});this.scenery=new Map();this.quality=1;this.sprites={};this.road=asphalt();this.catalog=new Map();
    const mip=canvas(1024,1024);mip.drawImage(this.road,0,0,1024,1024);this.mip=mip.canvas;
    if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined')try{
-     const worker=this.worker=new Worker('paint-worker.js?v=15');
+     const worker=this.worker=new Worker('paint-worker.js?v=16');
      worker.onerror=()=>{worker.terminate();this.busy=this.worker=null;if(this.preview)this.menu(this.preview.angle,true)};
-     worker.onmessage=({data:{key,bitmap}})=>{
+     worker.onmessage=({data:{key,bitmap,layer}})=>{
+       if(layer)filmLayers.set(bitmap,layer);
        this.busy=null;
        this.remember(key,bitmap);
        if(this.preview?.key===key)this.menu(this.preview.angle,true);
@@ -138,13 +163,13 @@ class LiteView {
  upload(cache,key){
    const src=cache[key];
    if(typeof createImageBitmap==='function'&&src?.getContext)
-     createImageBitmap(src).then(pic=>{if(cache[key]===src)cache[key]=pic;else pic.close()}).catch(()=>{})
+     createImageBitmap(src).then(pic=>{if(cache[key]===src){if(filmLayers.has(src))filmLayers.set(pic,filmLayers.get(src));cache[key]=pic;}else pic.close()}).catch(()=>{})
  }
  remember(key,pic){
    this.catalog.set(key,pic);
    while(this.catalog.size>5){
      const old=this.catalog.keys().next().value;
-     if(this.catalog.get(old)!==this.poster)this.catalog.get(old).close?.();
+     if(this.catalog.get(old)!==this.poster){filmLayers.get(this.catalog.get(old))?.close?.();this.catalog.get(old).close?.()}
      this.catalog.delete(old)
    }
  }
@@ -158,6 +183,7 @@ class LiteView {
    }
  }
  load(i,id,parts={}){
+   this.hasFilm=finishes.indexOf(parts.finish)>0;
    this.parts=parts;
    if(i!==this.index){this.tr=circuits[i];this.index=i;
      const ready=this.scenery.get(i);
@@ -261,7 +287,8 @@ class LiteView {
    const bw=Math.min(w*(port?.91:.58),h*1.17),bh=bw*sprite.height/sprite.width,cx=port?w*.5:w*.66,cy=port?h*.56:h*.535;
    c.save();c.translate(cx,cy+bh*.31);c.rotate(-.16);c.scale(1,.16);glow(c,0,0,bw*.63,'#000000fc');glow(c,0,0,bw*.53,'#000000ff');c.restore();
    liteGlow(c,cx,cy+bh*.333,bw,this.parts,true,angle);
-   c.drawImage(sprite,cx-bw*.5,cy-bh*.5,bw,bh);this.nextPreview()
+   c.drawImage(sprite,cx-bw*.5,cy-bh*.5,bw,bh);
+   paintLayer(c,sprite,(this.lastFilm||0)*.001,cx-bw*.5,cy-bh*.5,bw,bh);this.nextPreview()
  }
  // Same world coordinates as WebGL. Only visible rows and local precipitation
  // are projected on devices without a GPU context.
@@ -272,7 +299,8 @@ class LiteView {
    c.transform(1,0,-slip*.78,1,0,0);
    liteGlow(c,0,b*.043,b,o.style);
    c.drawImage(this.sprites[o.id],-b*.5,-b*.56,b,b*.64);
-   if(o.remote)drawExhaust(c,this.outlets?.[o.id],-b*.5,-b*.56,b,b*.64,o.source||o,this.nosTime)
+   paintLayer(c,this.sprites[o.id],this.nosTime,-b*.5,-b*.56,b,b*.64);
+   if(o.boosting||this.nosTime-o.source?.smokeStop<.48)drawExhaust(c,this.outlets?.[o.id],-b*.5,-b*.56,b,b*.64,o.source||o,this.nosTime)
    if(o.brake)glow(c,0,-b*.123,b*.092,'#ff2a17dd');
    if(Math.abs(slip)>.075){
      c.globalAlpha=clamp(Math.abs(slip)*2.1,0,.62);
@@ -529,6 +557,7 @@ class LiteView {
    c.save();c.translate(w/2,h*.85);c.scale(1,.3);glow(c,0,0,b*.67,'#020409fb');c.restore();
    this.tagTop=.85-bh/h;liteGlow(c,w/2,h*.839,b,this.parts);
    c.drawImage(img,(w-b)/2,h*.85-bh,b,bh);
+   paintLayer(c,img,now,(w-b)/2,h*.85-bh,b,bh);
    drawExhaust(c,this.outlets?.hero,(w-b)/2,h*.85-bh,b,bh,r,now);
    const pulse=r.splash,tail=pulse?clamp(1-(now-pulse.at)/.58,0,1):0;
    if((tr.precip||r.hazard||r.hand||Math.abs(r.x)>7.55||tail)&&r.v>4){

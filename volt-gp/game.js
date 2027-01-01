@@ -115,7 +115,12 @@ const components={
  rims:['Золотые диски','Обод и спицы',[320]],led:['Неон','Пороги, корма и свет на асфальте',[500]],
  halos:['Светящиеся обода','Неоновые кольца на всех колёсах',[420]],
  tips:['Титановый выхлоп','Расширенные синие насадки',[380]],
- wing:['Антикрыло GT','Карбон и двойная плоскость',[690]]
+ wing:['Антикрыло GT','Карбон и двойная плоскость',[690]],
+ splitter:['Сплиттер RS','Карбоновая передняя кромка',[410]],
+ diffuser:['Диффузор GT','Девять задних рёбер',[540]],
+ skirts:['Боковые лезвия','Широкие пороги с плавниками',[360]],
+ tailbar:['Стоп-планка','Сегментированные задние огни',[430]],
+ whitewall:['Белая полоса','Светлые боковины шин',[230]]
 };
 function fitPart(id,patch,cost=0){
  if(!availableCars().includes(id)||cost>profile.credits)return false;
@@ -134,24 +139,38 @@ function install(id,k){
  if(level===max&&max!==1)return;
  const cost=pricing[level]||0;
  const patch=max===1?{[k+'Owned']:true,[k]:!p[k]}:{[k]:level+1};
- const ok=fitPart(id,patch,cost);
- if(ok&&(k==='sound'||k==='sub'))previewSound(id);
- return ok
+ return fitPart(id,patch,cost)
 }
-function previewSound(id){
- if(!profile.audio)return;
- audioInit();if(!ac)return;
- const spec=tuned(id,partsFor(id));
- engine(.43,true,spec);
- setTimeout(()=>{if(state==='menu')engine(.71,true,spec)},200);
- setTimeout(()=>{if(state==='menu')engine(0,0)},670)
+let auditionTimer=null;
+function stopAudition(){
+ if(auditionTimer===null)return;
+ clearInterval(auditionTimer);auditionTimer=null;
+ if(state==='menu')engine(0,0);
+ const b=$('audition');
+ if(b){b.classList.remove('playing');b.querySelector('span').textContent='Послушать'}
+}
+// The same ramp and synthesis chain as in the race, with only the inspected
+// part substituted. Listening never changes mute, the car, or the balance.
+function audition(id,part,stage){
+ stopAudition();audioInit(true);
+ if(!ac||!volume||!filter||!osc.length){$('audition').querySelector('span').textContent='Звук недоступен';return}
+ const spec=tuned(id,{...partsFor(id),[part]:stage});
+ const button=$('audition'),start=performance.now();
+ button.classList.add('playing');button.querySelector('span').textContent='Остановить';
+ const play=()=>{
+   const t=(performance.now()-start)/1000;
+   if(t>=3.2||dialog!=='motor'||document.hidden||state!=='menu'){stopAudition();return}
+   const rpm=t<.31?.17:t<1.53?.17+.64*(t-.31):t<1.67?.93-(t-1.53)*2.65:t<2.35?.56+(t-1.67)*.52:.15+.76*Math.exp(-(t-2.35)*4.1);
+   engine(rpm,t<2.35,spec,true)
+ };
+ auditionTimer=setInterval(play,28);play()
 }
 let fitting='';
 function showDecor(id,k){
  const list=$('partsList'),scroll=list.scrollTop,p=partsFor(id);
  fitting=k===fitting?'':k;
  const look=fitting?{...p,[fitting]:true}:p;
- angle=fitting==='tips'||fitting==='wing'?3.26:0;
+ angle=['tips','wing','tailbar','diffuser'].includes(fitting)?3.26:0;
  view.load(profile.track,id,look);view.menu(angle);
  drawPit(id);list.scrollTop=scroll
 }
@@ -163,7 +182,7 @@ function drawPit(id){
  $('pitStats').textContent=cfg[4]+' км/ч · 0–100 за '+sprintTime(id,p).toFixed(2).replace('.',',')+' с';
  all('[data-pit]').forEach((el,i)=>{
    el.classList.toggle('active',i===pitPage);
-   el.onclick=()=>{pitPage=i;if(fitting)showDecor(id,'');else drawPit(id)}
+   el.onclick=()=>{pitPage=i;if(fitting||previewingPaint){previewingPaint=false;showDecor(id,'')}else drawPit(id)}
  });
  list.replaceChildren();list.scrollTop=0;
  if(pitPage===1){paintShop(id,list);return}
@@ -181,7 +200,7 @@ function drawPit(id){
    });
    list.append(palette)
  }
- for(const k of (pitPage===0?['motor','tyres','sound','sub']:['led','halos','wing','tips','rims'])){
+ for(const k of (pitPage===0?['motor','tyres','sound','sub']:['led','halos','wing','tips','rims','splitter','diffuser','skirts','tailbar','whitewall'])){
    const [label,desc,prices]=components[k],single=prices.length===1;
    const level=single?Number(!!p[k+'Owned']):p[k]||0,cost=prices[level]||0;
    const row=document.createElement('div'),b=document.createElement('button');
@@ -193,14 +212,22 @@ function drawPit(id){
    b.setAttribute('aria-label',label+' · '+(cost?'Купить за '+price(cost):b.textContent));
    b.onclick=()=>{
      b.disabled=true;const scroll=list.scrollTop;
-     if(install(id,k)&&pitPage===2&&(k==='wing'||k==='tips')){angle=3.26;view.menu(angle)}
+     if(install(id,k)&&pitPage===2&&['tips','wing','tailbar','diffuser'].includes(k)){angle=3.26;view.menu(angle)}
      list.scrollTop=scroll
    };
-   if(k==='motor'){
-     row.className+=' motorRow';b.innerHTML='Осмотреть ›';b.disabled=false;b.title='Посмотреть мотор и улучшения';
-     b.setAttribute('aria-label','Двигатель · открыть улучшения');
-     b.onclick=e=>{e.stopPropagation();motorShop(id)};row.onclick=()=>motorShop(id)
-   }else if(pitPage===2&&cost){
+   const inspect=()=>partShop(id,k,single?!!p[k]:level===prices.length);
+   if(pitPage===0){
+     row.className+=' motorRow';b.innerHTML='Осмотреть ›';b.disabled=false;b.title='Посмотреть деталь и улучшения';
+     b.setAttribute('aria-label',label+' · открыть улучшения');
+     b.onclick=e=>{e.stopPropagation();inspect()};row.onclick=inspect
+   }else{
+     const open=document.createElement('button');open.className='inspectDecor';
+     open.setAttribute('aria-label',label+' · осмотр в 3D');
+     open.innerHTML='<b>'+label+' <i>3D</i></b><small>'+desc+'</small>';
+     open.onclick=inspect;
+     row.replaceChildren(open)
+   }
+   if(pitPage===2&&cost){
      const tryOn=document.createElement('button');tryOn.className='tryOn';
      tryOn.textContent=fitting===k?'Снять':'Примерить';
      tryOn.setAttribute('aria-pressed',fitting===k);
@@ -210,46 +237,91 @@ function drawPit(id){
    row.append(b);list.append(row)
  }
  const note=document.createElement('p');
- note.textContent=pitPage===2?'Купленный декор можно снимать и ставить бесплатно.':id===8?'Допуск на Фудзи · '+Math.min(3,performanceLevels(8))+'/3 уровней мотора и сцепления.':'Детали устанавливаются сразу после покупки.';
+ note.textContent=pitPage===2?'Нажмите на название, чтобы сравнить в 3D. Установка купленных деталей бесплатна.':id===8?'Допуск на Фудзи · '+Math.min(3,performanceLevels(8))+'/3 уровней мотора и сцепления.':'Детали устанавливаются сразу после покупки.';
  list.append(note)
 }
+const finishNames=['Обычная','Радуга','Ультрафиолет','Северное сияние'];
+function paintCost(id,v){
+ const p=partsFor(id),current=tuned(id,p);
+ if((p.finish||'solid')===v.finish&&current[1].toLowerCase()===v.paint.toLowerCase()&&current[2].toLowerCase()===v.trim.toLowerCase())return 0;
+ return v.finish==='solid'?100:500
+}
+let previewingPaint=false;
 function paintShop(id,list){
  const p=partsFor(id),cfg=tuned(id,p);
- let image=p.image,imageId=p.imageId;
- list.innerHTML='<div class="paintRow"><label>Кузов<input type="color" id="paintColor"></label><label>Акцент<input type="color" id="trimColor"></label></div>'+
+ let image=p.image,imageId=p.imageId,finish=p.finish||'solid',busy=false;
+ list.innerHTML='<div class="finishes" id="finishes"></div>'+
+ '<div class="paintRow"><label>Кузов<input type="color" id="paintColor"></label><label>Акцент<input type="color" id="trimColor"></label></div>'+
+ '<div id="paintBill" aria-live="polite"></div>'+
  '<div class="stickers"><input type="text" maxlength="14" id="letter" placeholder="Текст наклейки" aria-label="Текст наклейки"><label>+ Фото<input id="importSticker" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Загрузить наклейку"></label></div>'+
  '<div class="stickerRow"><canvas id="vinylSample" width="560" height="100"></canvas><button id="clearVinyl">Убрать</button></div>'+
  '<div class="paintTools"><button id="factory">Заводская</button><button id="applyStyle">Применить</button></div><p id="fileStatus">PNG, JPG или WebP · до 6 МБ. Фото видно только на этом устройстве.</p>';
  const color=$('paintColor'),trim=$('trimColor'),text=$('letter'),sample=$('vinylSample'),file=$('importSticker'),apply=$('applyStyle'),status=$('fileStatus');
  color.value=cfg[1];trim.value=cfg[2];text.value=p.letter||'';
- const data=()=>({paint:color.value,trim:trim.value,letter:text.value.trim().slice(0,14),image,imageId});
+ const data=()=>({paint:color.value,trim:trim.value,finish,letter:text.value.trim().slice(0,14),image,imageId});
  const redraw=()=>{
-   const c=sample.getContext('2d');c.fillStyle=color.value;c.fillRect(0,0,560,100);
-   const v=data();
+   const v=data(),cost=paintCost(id,v),c=sample.getContext('2d');
+   c.fillStyle=color.value;
+   if(finish!=='solid'){
+     const g=c.createLinearGradient(0,0,558,0),base=new T.Color(v.paint).convertLinearToSRGB();
+     for(let j=0;j<=16;j++){
+       const rgb=coatPalette({kind:finish,offset:0},j*tau/16,base);
+       g.addColorStop(j/16,'rgb('+rgb.map(q=>Math.round(q*255)).join(',')+')')
+     }
+     c.fillStyle=g
+   }
+   c.fillRect(0,0,560,100);
    if(v.image||v.letter)drawVinyl(c,v,32,8,496,84);
    else{c.fillStyle=trim.value;c.fillRect(0,70,560,18)}
+   for(const btn of all('[data-finish]'))btn.setAttribute('aria-pressed',finish===btn.dataset.finish);
+   $('paintBill').textContent=cost>profile.credits?'Не хватает '+price(cost-profile.credits)+' кредитов · примерка бесплатна':
+     cost?'Цена за два цвета · наклейки бесплатно':'Кузов и акцент вместе · 100 / 500 кредитов';
+   apply.disabled=busy||cost>profile.credits;
+   apply.innerHTML=cost?'Покрасить '+coin+price(cost):'Применить'
  };
- text.oninput=trim.oninput=color.oninput=redraw;redraw();
- $('clearVinyl').onclick=()=>{text.value='';image=imageId=undefined;file.value='';redraw()};
+ const preview=()=>{
+   if(tab!==2||pitPage!==1||chosen!==id||$('paintColor')!==color)return;
+   redraw();previewingPaint=true;
+   view.load(profile.track,id,{...p,...data()});view.menu(angle)
+ };
+ finishes.forEach((f,i)=>{
+   const b=document.createElement('button');b.dataset.finish=f;
+   b.innerHTML='<i></i><strong>'+finishNames[i]+'</strong><span>'+coin+(i?500:100)+'</span>';
+   b.onclick=()=>{finish=f;preview()};$('finishes').append(b)
+ });
+ text.oninput=trim.oninput=color.oninput=redraw;
+ text.onchange=trim.onchange=color.onchange=preview;redraw();
+ $('clearVinyl').onclick=()=>{text.value='';image=imageId=undefined;file.value='';preview()};
  if(profile.designs?.[id]){
-   const restore=document.createElement('button');restore.className='restorePaint';restore.textContent='Вернуть прежнюю окраску и наклейки';
-   restore.onclick=()=>fitPart(id,profile.designs[id]);list.append(restore)
+   const restore=document.createElement('button');restore.className='restorePaint';restore.textContent='Примерить прежнюю окраску и наклейки';
+   restore.onclick=()=>{
+     const d=profile.designs[id];
+     color.value=d.paint||cars[id][1];trim.value=d.trim||cars[id][2];finish='solid';
+     text.value=d.letter||'';image=d.image;imageId=d.imageId;preview()
+   };list.append(restore)
  }
- $('factory').onclick=()=>fitPart(id,{paint:undefined,trim:undefined,image:undefined,letter:'',imageId:undefined});
- apply.onclick=()=>fitPart(id,data());
+ $('factory').onclick=()=>{
+   color.value=cars[id][1];trim.value=cars[id][2];finish='solid';text.value='';image=imageId=undefined;file.value='';preview()
+ };
+ apply.onclick=()=>{
+   if(busy||$('applyStyle')!==apply)return;
+   const v=data(),cost=paintCost(id,v);
+   if(cost>profile.credits)return;
+   apply.disabled=true;fitPart(id,v,cost)
+ };
  file.onchange=async()=>{
    const f=file.files[0];if(!f)return;
    if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>6291456){status.textContent='Выберите PNG, JPG или WebP до 6 МБ.';return}
-   apply.disabled=file.disabled=true;
+   busy=apply.disabled=file.disabled=true;
    try{
      const pic=await createImageBitmap(f),tile=canvas(256,72);
      const z=Math.min(256/pic.width,72/pic.height),w=pic.width*z,h=pic.height*z;
      tile.imageSmoothingQuality='high';tile.drawImage(pic,(256-w)/2,(72-h)/2,w,h);pic.close();
      let raw='';const pixels=tile.getImageData(0,0,256,72).data;
      for(let j=0;j<pixels.length;j+=4096)raw+=String.fromCharCode(...pixels.subarray(j,j+4096));
-     image=btoa(raw);imageId=token();redraw();status.textContent='Нажмите «Применить». Фото останется на этом устройстве.'
+     image=btoa(raw);imageId=token();preview();status.textContent='Нажмите «Применить». Фото останется на этом устройстве.'
    }catch{status.textContent='Не удалось прочитать изображение. Выберите другой файл.'}
-   finally{file.disabled=apply.disabled=false}
+   finally{file.disabled=busy=false;if($('importSticker')===file)redraw()}
  }
 }
 
@@ -293,7 +365,7 @@ function setMode(manual){
  $('shifts').hidden=!manual
 }
 function showMenu(t=0,id=profile.car){
- fitting='';
+ fitting='';previewingPaint=false;
  clearInterval(settleTimer);closeDialog();state='menu';tab=t;chosen=id;angle=0;resetKeys();engine(0,0);
  if(view.seatRig){view.seatRig.base.remove?.();view.seatRig.visor?.remove?.();view.seatRig=null;$('interior').width=1;$('interior').height=1}
  $('hud').hidden=true;$('menu').hidden=false;
@@ -373,7 +445,7 @@ function openDialog(kind,title,html,actions){
  });
  $('dialog').scrollTop=0
 }
-function closeDialog(){binding='';dialog='';$('overlay').hidden=true}
+function closeDialog(){stopAudition();binding='';dialog='';$('overlay').hidden=true}
 const keyName=key=>({ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',Space:'Пробел',Escape:'Esc',ShiftLeft:'Лев. Shift',ShiftRight:'Пр. Shift'})[key]||key.replace(/^(Key|Digit)/,'');
 let binding='';
 function setupKeys(){
@@ -406,8 +478,8 @@ $('fullscreen').hidden=!document.fullscreenEnabled;
 $('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{});
 function audioIcons(){all('.sound').forEach(el=>{el.innerHTML=icon(profile.audio?'audio':'mute');el.setAttribute('aria-pressed',profile.audio)})}
 let ac,volume,filter,subGain,subOsc,osc=[];
-function audioInit(){
- if(!profile.audio)return;
+function audioInit(listen=false){
+ if(!profile.audio&&!listen)return;
  try{
   if(ac){ac.resume();return}
   ac=new (window.AudioContext||window.webkitAudioContext)();
@@ -421,10 +493,10 @@ function audioInit(){
   }
  }catch{}
 }
-function engine(rpm,gas,cfg=race?.cfg){
+function engine(rpm,gas,cfg=race?.cfg,listen=false){
  if(!ac||!volume)return;
  const t=ac.currentTime;
- volume.gain.setTargetAtTime(profile.audio&&rpm?(gas?.068:.03):0,t,.04);
+ volume.gain.setTargetAtTime((listen||profile.audio)&&rpm?(gas?.068:.03):0,t,.04);
  const level=cfg?.sound||0,boost=state==='race'&&race.boosting;
  filter.frequency.setTargetAtTime(1380+level*340+(boost?700:0),t,.08);
  subGain.gain.setTargetAtTime(cfg?.sub?1.38:0,t,.05);
@@ -658,7 +730,7 @@ window.addEventListener('keydown',e=>{
  else if(!e.repeat)action(k)
 });
 window.addEventListener('keyup',e=>{const k=actionOf(e.code);if(k)held[k]=0});
-function background(){if(state==='race'&&!race.online)pause();else resetKeys()}
+function background(){stopAudition();if(state==='race'&&!race.online)pause();else resetKeys()}
 window.addEventListener('blur',background);document.addEventListener('visibilitychange',()=>{if(document.hidden)background()});
 window.addEventListener('pagehide',()=>{checkpoint();shutdown()});
 window.addEventListener('hashchange',()=>{if(state==='menu'&&invitation()){shutdown();duelScreen()}});
@@ -728,7 +800,11 @@ function due(now){
 function frame(now){
  requestAnimationFrame(frame);
  const present=due(now);
- if(present&&state==='menu'&&!dialog&&!document.hidden&&view instanceof View&&(view.tr.precip||view.tr.fog>.009||view.world.userData.stands.some(g=>g.visible))){
+ const film=state==='menu'&&view?.hasFilm;
+ if(present&&film&&!dialog&&!document.hidden&&view instanceof LiteView&&now-(view.lastFilm||0)>65){
+   view.lastFilm=now;view.menu(angle,true)
+ }
+ if(present&&state==='menu'&&!dialog&&!document.hidden&&view instanceof View&&(film||view.tr.precip||view.tr.fog>.009||view.world.userData.stands.some(g=>g.visible))){
    const elapsed=now-(view.lastPreview||now);
    view.previewBudget=elapsed>24?.55:1;
    view.lastPreview=now;view.world.userData.advance(now*.001,null,null,view.previewBudget||1);view.render()

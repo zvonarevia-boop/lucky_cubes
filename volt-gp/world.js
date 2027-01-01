@@ -367,6 +367,7 @@ class View {
    this.rivals=[];this.angle=0;this.quality=1;this.spare=null;
  }
  load(i,id,parts={}){
+   this.hasFilm=finishes.indexOf(parts.finish)>0;
    if(this.index!==i){
      this.refreshed=-Infinity;
      if(this.world)free(this.world);
@@ -401,13 +402,14 @@ class View {
  }
  grid(r){
    for(let o of this.rivals)free(o);
-   this.rivals=r.bots.map(b=>{let m=model(b.id,true,1,b.style);if(b.remote)exhaustTrail(m);this.root.add(m);return m});
+   this.rivals=r.bots.map(b=>{let m=model(b.id,true,1,b.style);exhaustTrail(m);this.root.add(m);return m});
    this.driving=true;this.refreshed=-Infinity;this.quality=1;this.key.intensity=.74;this.size(true);
  }
  pose(car,s,x,yaw=0){
    const a=this.tr.at(s,x);car.position.set(a.x,.006,a.z);car.rotation.y=a.yaw+yaw;return a
  }
  render(){
+   filmClock.value=this.world.userData.time.value;
    const c=this.cam,p=this.hero.position;
    c.updateProjectionMatrix();
    this.world.userData.forest(c.position.x,c.position.z,this.quality,c,this.driving&&this.cameraMode==='seat');

@@ -155,6 +155,16 @@ const footprints={
  16:[2.58,1.14,.08],17:[2.51,1.12,.115]
 };
 const ratios=[0,.263,.402,.53,.648,.75,.848,.935,1];
+// Shared tank accounting, including the recovery delay after a burst.
+function useNitro(o,dt,pressed,tank,allowed=true){
+ if(!pressed)o.emptyTank=false;
+ o.boosting=!!pressed&&allowed&&!o.emptyTank&&o.nitro>0;
+ if(o.boosting){
+   o.nitro=Math.max(0,o.nitro-dt);o.cooldown=2.8;
+   if(!o.nitro)o.emptyTank=true
+ }else if(o.cooldown>0)o.cooldown-=dt;
+ else o.nitro=Math.min(tank,o.nitro+dt*tank/15)
+}
 class Race {
  constructor(track,car,manual,laps=2,remote=null,host=true) {
    this.tr=circuits[track];this.cfg=tuned(car);this.manual=manual;this.laps=laps;this.id=car;
@@ -162,7 +172,7 @@ class Race {
    Object.assign(this,{s:0,x:remote&&!host?-2.5:2.5,v:0,dx:0,gear:1,time:0,lap:1,lapStart:0,lastLap:0,best:Infinity,place:remote?1:8,shift:0,impact:0,steer:0,finished:false,head:-this.tr.at(0).yaw,slip:0,spin:0,stuck:false,hand:false,hazard:'',lights:false,fogs:false,online:!!remote,host});
    const lineup=fields[track];
    this.bots=remote?[{...remote,s:0,x:-this.x,v:0,dx:0,remote:true,angle:0}]:
-    Array.from({length:7},(_,i)=>({id:lineup[i],name:pilots[i],x:i%2?2.5:-2.5,lane:i%2?2.5:-2.5,s:7*(i+1),v:0,skill:[.898,.936,.915,.96,.976,.945,.995][i],bold:[.42,.87,.21,.76,.53,.99,.69][i],dx:0,drift:0}));
+    Array.from({length:7},(_,i)=>({id:lineup[i],nitro:drives[lineup[i]][0],boosting:false,name:pilots[i],x:i%2?2.5:-2.5,lane:i%2?2.5:-2.5,s:7*(i+1),v:0,skill:[.898,.936,.915,.96,.976,.945,.995][i],bold:[.42,.87,.21,.76,.53,.99,.69][i],dx:0,drift:0}));
  }
  equip(parts={}){
    this.cfg=tuned(this.id,parts);this.top=this.cfg[4]/3.6;
@@ -302,13 +312,8 @@ class Race {
    this.time+=dt;
    this.shift=Math.max(0,this.shift-dt);this.impact=Math.max(0,this.impact-3*dt);
    const {tr,top,cfg}=this,at=tr.at(this.s),k=tr.curve(this.s);
-   if(!nos)this.emptyTank=false;
-   this.boosting=!!nos&&!brake&&!hand&&!this.emptyTank&&this.nitro>0;
-   if(this.boosting){
-     gas=true;this.nitro=Math.max(0,this.nitro-dt);this.cooldown=2.8;
-     if(!this.nitro)this.emptyTank=true
-   }else if(this.cooldown>0)this.cooldown-=dt;
-   else this.nitro=Math.min(cfg.tank,this.nitro+dt*cfg.tank/15);
+   useNitro(this,dt,nos,cfg.tank,!brake&&!hand);
+   if(this.boosting)gas=true;
    if(!this.manual){
      if(this.rpm>.975)this.change(1);
      else if(this.gear>1&&this.v<top*ratios[this.gear-1]*.865)this.change(-1)
@@ -370,15 +375,20 @@ class Race {
      const surface=gripAt(tr,wrap(o.s,tr.L),o.x);
      // Each driver has a preferred line and braking point. Plan a braking
      // envelope from the next apex so long straights can be taken flat out.
-     const max=(cfg[4]+level*6)/3.6*pace;
+     const [tank,power,launch]=drives[o.id];
+     o.nitro??=tank;
+     // Skill changes the braking point and line, never the top speed.
+     const max=(cfg[4]+level*6)/3.6;
      const nerve=.91+.115*o.bold,stop=(21+5*o.bold)*tr.grip;
      const look=Math.min(245,Math.ceil(o.v*o.v/(2*stop))+25);
-     let goal=max;
+     let goal=max+power*1.17;
      for(let d=0;d<look;d+=8){
-       const corner=tr.limit(o.s+d,grip)*pace*nerve;
+       const radius=Math.abs(tr.curve(o.s+d));
+       if(radius<.0017)continue;
+       const corner=Math.sqrt(33*grip/(radius+.00036))*pace*nerve;
        if(corner<goal)goal=Math.min(goal,Math.sqrt(corner*corner+2*stop*Math.max(0,d-6+o.bold*6)))
      }
-     if(surface)goal*=surface==='mud'?.7:surface==='ice'?.79:.89;
+     if(surface)goal=Math.min(max,goal)*(surface==='mud'?.7:surface==='ice'?.79:.89);
      const bend=clamp((k+ahead)*29,-1,1);
      let line=o.lane*.48+clamp(3.55*bend-2.85*clamp(entry*66,-1,1),-4.1,4.1);
      line+=.36*Math.sin(o.s*.042+i*3)+.21*Math.sin(now*1.58+i*7);
@@ -406,7 +416,17 @@ class Race {
      }
      if(now<o.passUntil)line=o.passLine;
      if(now<o.avoidUntil&&o.avoid*(line-this.x)<2.7)line=this.x+o.avoid*2.7;
-     const throttle=cfg[5]*mix(drives[o.id][2],1,clamp((o.v-8)/18,0,1))*(1+.04*level)*(1-.59*(o.v/max)**1.62)*pace;
+     // Commit to a burst on a clear exit. A nearby slower car, standing
+     // water or a braking zone cuts the burst short, preserving the tank.
+     const clear=!surface&&!o.slide&&Math.abs(o.x)<7.1&&Math.abs(k)<.005&&Math.abs(ahead)<.0058&&
+       !(lead&&dist<14&&lead.v<o.v+4)&&goal>o.v+(o.boosting?-.15:.7);
+     const ready=o.boosting?now<o.burstUntil:now>(o.holdUntil||0)&&o.nitro>tank*(.32+.16*(1-o.bold));
+     const fire=clear&&ready&&o.v>10+8*(1-o.bold)&&now>1.3+i*.16;
+     if(fire&&!o.boosting)o.burstUntil=now+Math.min(o.nitro,1.14+o.bold*1.38);
+     if(!fire&&o.boosting)o.holdUntil=now+2.9+(1-o.bold)*1.6;
+     useNitro(o,dt,fire,tank);
+     goal=Math.min(goal,max+(o.boosting?power*1.17:0));
+     const throttle=cfg[5]*mix(launch,1,clamp((o.v-8)/18,0,1))*(1+.04*level)*(1-.65*(o.v/max)**1.55)*pace+(o.boosting?power:0);
      o.brake=o.v>goal+.68;
      o.v+=clamp(goal-o.v,-(stop+2)*dt,Math.max(0,throttle)*dt);
      // Trail braking or low grip unloads the rear. The nose rotates in,

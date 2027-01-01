@@ -135,11 +135,128 @@ function enginePortrait(id,level,angle=.69,width=920){
  return rasterModel(root,cam,width)
 }
 
+// Fixed lighting and the same camera pose on each side of the comparison.
+function partPortrait(part,id,level,angle,width,parts={}){
+ if(part==='motor')return enginePortrait(id,level,angle,width);
+ if(!['tyres','sound','sub'].includes(part)){
+   const rear=['wing','diffuser','tips','tailbar'].includes(part);
+   const p={...parts,[part]:!!level};
+   const model=carSprite(id,(rear?0:Math.PI)+angle,true,width,p);
+   if(!p.led)return model;
+   const c=canvas(width,model.height+Math.round(.1*width));
+   liteGlow(c,width/2,model.height*.836,width,p,true,.94-angle);
+   c.drawImage(model,0,0);return c.canvas
+ }
+ const root=new T.Group();
+ const skin=(color,metalness=.7,roughness=.29)=>new T.MeshStandardMaterial({color,metalness,roughness});
+ const rubber=skin('#20242c',.06,.64),black=skin('#080f1c',.19,.44),grey=skin('#465367'),
+ chrome=skin('#cddbec',.9,.18),gold=skin('#e6a543'),blue=skin('#1280e3'),red=skin('#ef243e'),teal=skin('#15eaea');
+ const accent=[grey,chrome,gold,red][level];
+ function add(g,m,x=0,y=0,z=0,a=0){
+   const o=new T.Mesh(g,m);o.position.set(x,y,z);o.rotation.z=a;root.add(o);return o
+ }
+ const box=(m,x,y,z,w,h,d,a=0)=>add(new T.BoxGeometry(w,h,d),m,x,y,z,a);
+ const barrel=(m,x,y,z,r,d,end=r)=>add(new T.CylinderGeometry(end,r,d,48).rotateX(Math.PI/2),m,x,y,z);
+ const ring=(m,x,y,z,r,d)=>add(new T.TorusGeometry(r,d,9,64),m,x,y,z);
+ function bend(m,pts,r){
+   const path=new T.CatmullRomCurve3(pts.map(pt=>new T.Vector3(...pt)));
+   add(new T.TubeGeometry(path,34,r,10,false),m)
+ }
+ function bolts(x,y,z,r,n,size=.023){
+   for(let j=0;j<n;j++){
+     const a=tau*j/n;
+     barrel(chrome,x+r*Math.cos(a),y+r*Math.sin(a),z,size,.021)
+   }
+ }
+ if(part==='tyres'){
+   const d=.32+.042*level;
+   const profile=[[.641,-d],[.884,-d],[.958,-d+.036],[1,-d+.105],[1,d-.105],[.96,d-.036],[.88,d],[.641,d],[.641,-d]];
+   add(new T.LatheGeometry(profile.map(v=>new T.Vector2(...v)),96).rotateX(Math.PI/2),rubber);
+   for(let i=0;i<4-level;i++)ring(black,0,0,-.17+i*.116,.995,.012);
+   for(let i=0;i<(level===3?0:52);i++){
+     const a=i/52*tau;
+     for(const side of [-1,1])box(black,.999*Math.cos(a),.999*Math.sin(a),side*(d-.148),.006,.018,.099,a).rotateX(.43*side)
+   }
+   for(const z of [-d,d]){
+     ring(black,0,0,z,.84,.026);ring(chrome,0,0,z,.628,.026);
+     ring(accent,0,0,z,.778,.024);ring(accent,0,0,z,.694,.009)
+   }
+   barrel(grey,0,0,0,.63,.242);
+   barrel(black,0,0,.135,.581,.027);
+   barrel(chrome,0,0,.165,.492,.035);
+   for(let j=0;j<30;j++)barrel(black,.407*Math.cos(j*tau/30),.407*Math.sin(j*tau/30),.187,.018,.011);
+   box(red,.441,0,.204,.128,.455,.104);
+   for(let j=0;j<10;j++){
+     const a=j*tau/10;
+     box(level>1?black:grey,.361*Math.cos(a),.361*Math.sin(a),d-.049,.537,.074,.098,a+.155);
+     box(chrome,.359*Math.cos(a),.359*Math.sin(a),d+.003,.482,.017,.007,a+.155)
+   }
+   barrel(black,0,0,d,.184,.131);barrel(accent,0,0,d+.076,.089,.056);bolts(0,0,d+.077,.139,6);
+   for(let j=0;j<2;j++)for(let i=0;i<6;i++){
+     const a=j*Math.PI+.163*(i-2.5);
+     box(accent,.887*Math.cos(a),.887*Math.sin(a),d+.006,.081,.082,.022,a+.21)
+   }
+ }else if(part==='sound'){
+   const metal=[grey,chrome,blue,gold][level],n=[1,2,2,4][level];
+   const r=[.221,.192,.244,.191][level];
+   for(const d of [-1,1]){
+     bend(chrome,[[d*.272,0,-.307],[d*.3,.006,-.691],[d*.625,.07,-.921],[d*.645,.198,-1.34]],.128);
+     barrel(metal,d*.64,.195,-1.26,.152,.073)
+   }
+   box(grey,0,0,-.155,1.372,.744,.941);
+   for(const d of [-1,1]){
+     barrel(grey,.686*d,0,-.155,.374,.941);
+     for(const z of [-.54,.207]){
+       ring(chrome,.686*d,0,z,.377,.021);
+       box(chrome,0,.376*d,z,1.372,.026,.059)
+     }
+     box(black,.68*d,.409,-.1,.139,.054,.606)
+   }
+   if(level>1)for(let i=0;i<8;i++)box(metal,0,.392,-.432+i*.085,1.18,.029,.045);
+   for(let j=0;j<n;j++){
+     const x=(j-(n-1)*.5)*(level===3?.492:.779),z=.973+.042*level;
+     barrel(black,x,0,.451,r*.77,.39);
+     barrel(metal,x,0,.719,r*.852,.462,r*1.14);
+     barrel(metal,x,0,(.94+z)*.5,r*1.135,z-.94);
+     ring(chrome,x,0,z-.126,r*1.08,.018);
+     ring(level===3?blue:chrome,x,0,z,r*1.07,.024);
+     barrel(black,x,0,z,r*.97,.017);
+     ring(grey,x,0,z+.014,r*.791,.012)
+   }
+   if(level>0)bolts(0,.01,.337,.276,10,.014)
+ }else{
+   const n=level?2:1,span=level?1.194:.718;
+   box(rubber,0,0,-.273,span*2,1.365,.891);
+   box(black,0,0,.18,span*2-.059,1.278,.068);
+   for(const side of [-1,1]){
+     box(grey,span*side,0,-.261,.028,1.389,.924);
+     box(level?teal:grey,0,.649*side,.201,span*2,.021,.036);
+     box(black,span*side,0,-.323,.083,.194,.555)
+   }
+   for(let j=0;j<n;j++){
+     const x=(j-(n-1)/2)*1.126,r=level?.511:.409;
+     barrel(grey,x,0,.218,r,.042);
+     ring(level?blue:grey,x,0,.249,r*.977,.019);
+     barrel(black,x,0,.261,r*.915,.032);
+     ring(rubber,x,0,.28,r*.748,.073);
+     barrel(grey,x,0,.297,r*.303,.039,r*.622);
+     ring(level?teal:chrome,x,0,.327,r*.604,.012);
+     barrel(black,x,0,.338,r*.25,.082);
+     add(new T.SphereGeometry(r*.216,32,14),level?blue:grey,x,0,.368);
+     bolts(x,0,.263,r*.897,12,.014)
+   }
+   if(level)for(let j=0;j<17;j++)box(j<13?teal:red,.072*j-.576,.584,.232,.053,.034,.033)
+ }
+ const cam=new T.PerspectiveCamera(33,1,.05,30);
+ cam.position.set(Math.sin(angle)*5.5,2.073,Math.cos(angle)*5.5);cam.lookAt(0,0,0);
+ return rasterModel(root,cam,width)
+}
 // Cache only a few recent views. Render them off the main thread if possible.
 const motorViews=new Map();
 let engineJob=0,engineWorker;
-function showPowerUnit(id,level,side){
- const key=[id,level,side].join('.'),request=++engineJob,screen=$('unitView');
+function showPowerUnit(id,level,side,part='motor',p={}){
+ const parts=part==='motor'||part==='tyres'||part==='sub'||part==='sound'?{}:p;
+ const key=[visualKey(id,parts),part,level,side].join('.'),request=++engineJob,screen=$('unitView');
  const draw=pic=>{
    if(request!==engineJob||dialog!=='motor'){pic.close?.();return}
    motorViews.set(key,pic);
@@ -154,50 +271,83 @@ function showPowerUnit(id,level,side){
  };
  if(motorViews.has(key)){draw(motorViews.get(key));return}
  const angle=.69+side*tau/8;
- const local=()=>{if(request===engineJob&&dialog==='motor')draw(enginePortrait(id,level,angle,842))};
+ const local=()=>{if(request===engineJob&&dialog==='motor')draw(partPortrait(part,id,level,angle,842,parts))};
  try{
    if(typeof OffscreenCanvas==='undefined'||typeof Worker==='undefined'){local();return}
-   engineWorker??=new Worker('paint-worker.js?v=15');
+   engineWorker??=new Worker('paint-worker.js?v=16');
    const worker=engineWorker;
    worker.onmessage=({data})=>{
      if(data.request===request)draw(data.bitmap);else data.bitmap.close()
    };
    worker.onerror=()=>{worker.terminate();engineWorker=null;local()};
-   worker.postMessage({motor:true,id,level,angle,width:842,request})
+   worker.postMessage({motor:true,part,parts,id,level,angle,width:842,request})
  }catch{local()}
 }
 function motorShop(id,preview=false,side=0,installed=false){
- const p=partsFor(id),level=p.motor||0,next=Math.min(3,level+1);
- const stage=preview?next:level,fee=components.motor[2][level]||0;
- const electric=id>=10&&id<=12;
- const names=electric?['Серийный привод','Силовой контроллер','Жидкостный контур','Двойное охлаждение']:
-   ['Серийный мотор','Спортивный впуск','Гоночный коллектор','Двойной турбонаддув'];
- const stats=n=>{
-   const tune={...p,motor:n};
-   return [tuned(id,tune)[4]+' км/ч',sprintTime(id,tune).toFixed(2).replace('.',',')+' с']
+ partShop(id,'motor',preview,side,installed)
+}
+function partShop(id,part,preview=false,side=0,installed=false){
+ const p=partsFor(id),[title,description,prices]=components[part],max=prices.length;
+ const single=max===1,own=single&&!!p[part+'Owned'];
+ const level=single?Number(!!p[part]):p[part]||0;
+ const fee=single?(own?0:prices[0]):prices[level]||0;
+ const a=single?0:Math.min(level,max-1),b=a+1,done=!single&&level===max;
+ const stage=preview?b:a;
+ const electric=id>=10&&id<=12,listen=part==='sound'||part==='sub';
+ const labels={
+    motor:electric?['Серийный привод','Силовой контроллер','Жидкостный контур','Двойное охлаждение']:
+     ['Серийный мотор','Спортивный впуск','Гоночный коллектор','Двойной турбонаддув'],
+    tyres:['Дорожные шины','Спортивные шины','Полуслики','Гоночные слики'],
+    sound:['Серийный выпуск','Двойной выпуск','Спортивный выпуск','Гоночный выпуск'],
+    sub:['Штатная акустика','Двойной сабвуфер']
  };
- const before=stats(level),after=stats(next);
- const summary=before.map((v,i)=>'<div><small>'+['Макс. скорость','0–100 км/ч'][i]+'</small><b>'+v+'</b>'+(fee?'<span> → '+after[i]+'</span>':'')+'</div>').join('');
- const panel='<div class="motorBox"><div class="unitHeader"><b>'+cars[id][0]+' / '+engineType(id)+'</b><span>'+coin+price(profile.credits)+'</span></div>'+
- '<div class="turntable"><div id="unitLoading">Загрузка модели…</div><canvas id="unitView" width="1000" height="864" aria-label="Двигатель · '+names[stage]+'"></canvas>'+
- '<button id="rotateL" aria-label="Повернуть двигатель влево">‹</button><button id="rotateR" aria-label="Повернуть двигатель вправо">›</button></div>'+
- '<div class="unitLabel"><strong>'+names[stage]+'</strong><span>Ур. '+stage+' / 3</span></div>'+
- (fee?'<div class="compare"><button id="before" aria-pressed="'+!preview+'">Установлен</button><button id="after" aria-pressed="'+preview+'">После улучшения</button></div>':'')+
- '<div class="unitStats">'+summary+'</div>'+
- '<div class="unitNote" aria-live="polite">'+(installed?'Установлено · уровень '+level+' из 3':!fee?'Мотор улучшен до максимума':profile.credits<fee?'Не хватает '+price(fee-profile.credits)+' кредитов':'Следующий уровень · +7 км/ч и +5,2% к разгону')+'</div>'+
- '<div class="unitBtns"><button id="unitBack">В гараж</button><button id="upgrade" class="primary" '+(!fee||profile.credits<fee?'disabled':'')+'>'+(fee?'Улучшить '+coin+price(fee):'Максимум')+'</button></div></div>';
- openDialog('motor','Двигатель',panel,[]);
- $('unitBack').onclick=closeDialog;
- $('rotateL').onclick=()=>motorShop(id,preview,wrap(side-1,8));
- $('rotateR').onclick=()=>motorShop(id,preview,wrap(side+1,8));
- if(fee){
-   $('before').onclick=()=>motorShop(id,false,side);
-   $('after').onclick=()=>motorShop(id,true,side);
-   $('upgrade').onclick=()=>{
-     if(dialog!=='motor'||(partsFor(id).motor||0)!==level||profile.credits<fee)return;
-     $('upgrade').disabled=true;
-     if(install(id,'motor'))motorShop(id,false,side,true)
-   }
+ const name=labels[part]?.[stage]||(stage?title:'Без детали');
+ const stats=n=>{
+   const tune={...p,[part]:n};
+   const v=tuned(id,tune);
+   return [part==='motor'?v[4]+' км/ч':Math.round(v[6]*80)+'%',sprintTime(id,tune).toFixed(2).replace('.',',')+' с']
+ };
+ let summary='';
+ if(part==='motor'||part==='tyres'){
+   const to=stats(b);
+   summary='<div class="unitStats">'+stats(a).map((v,i)=>'<div><small>'+[part==='motor'?'Макс. скорость':'Сцепление','0–100 км/ч'][i]+'</small><b>'+v+'</b><span> → '+to[i]+'</span></div>').join('')+'</div>'
+ }else if(listen){
+   summary='<button id="audition"><i></i><span>Послушать</span><em></em></button>'
  }
- showPowerUnit(id,stage,side)
+ const before=single?'Без детали':done?'Прошлый уровень':'Установлен';
+ const after=single?'С деталью':done?'Установлен':'После улучшения';
+ const hint=installed?(single?(level?'Деталь установлена':'Деталь снята'):'Установлено · уровень '+level+' из '+max):
+   done?'Максимальный уровень':fee>profile.credits?'Не хватает '+price(fee-profile.credits)+' кредитов':description;
+ const panel='<div class="motorBox"><div class="unitHeader"><b>'+cars[id][0]+(part==='motor'?' / '+engineType(id):'')+'</b><span>'+coin+price(profile.credits)+'</span></div>'+
+ '<div class="turntable"><div id="unitLoading">Загрузка модели…</div><canvas id="unitView" width="1000" height="864" aria-label="'+title+' · '+name+'"></canvas>'+
+ '<button id="rotateL" aria-label="Повернуть влево">‹</button><button id="rotateR" aria-label="Повернуть вправо">›</button></div>'+
+ '<div class="unitLabel"><strong>'+name+'</strong><span>'+(single?(level===stage?'Сейчас':'Примерка'):'Ур. '+stage+' / '+max)+'</span></div>'+
+ '<div class="compare"><button id="before" aria-pressed="'+!preview+'">'+before+'</button><button id="after" aria-pressed="'+preview+'">'+after+'</button></div>'+
+ summary+'<div class="unitNote" aria-live="polite">'+hint+'</div>'+
+ '<div class="unitBtns"><button id="unitBack">В гараж</button><button id="upgrade" class="primary" '+(done||profile.credits<fee?'disabled':'')+'>'+(done?'Максимум':fee?(single?'Купить ':'Улучшить ')+coin+price(fee):level?'Снять':'Поставить')+'</button></div></div>';
+ const playing=auditionTimer!==null&&dialog==='motor';
+ stopAudition();
+ openDialog('motor',title,panel,[]);
+ const change=(value,rotation)=>partShop(id,part,value,wrap(rotation,8));
+ $('unitBack').onclick=closeDialog;
+ $('rotateL').onclick=()=>change(preview,side-1);
+ $('rotateR').onclick=()=>change(preview,side+1);
+ $('before').onclick=()=>change(false,side);
+ $('after').onclick=()=>change(true,side);
+ if(listen){
+    const button=$('audition');
+    button.onclick=()=>auditionTimer!==null?stopAudition():audition(id,part,stage);
+    if(playing)audition(id,part,stage)
+ }
+ $('upgrade').onclick=()=>{
+   if(done||dialog!=='motor'||Number(partsFor(id)[part]||0)!==level||profile.credits<fee)return;
+   $('upgrade').disabled=true;
+   stopAudition();
+   if(install(id,part)){
+     const now=partsFor(id)[part];
+     partShop(id,part,single?!!now:now===max,side,true);
+     if(listen&&profile.audio)audition(id,part,Number(now))
+   }
+ };
+ showPowerUnit(id,stage,side,part,p)
 }

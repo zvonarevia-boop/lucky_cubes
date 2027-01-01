@@ -6,7 +6,8 @@ const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toStr
 const cleanName=s=>String(s||'').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,16);
 // Personal photo data never goes to the peer or signalling service.
 function publicStyle(p={}){
- const out={wing:!!p.wing,halos:!!p.halos,tips:!!p.tips,hue:clamp(p.hue|0,0,4),led:!!p.led,rims:!!p.rims,letter:typeof p.letter==='string'?p.letter.slice(0,14):''};
+ const out={finish:finishes.includes(p.finish)?p.finish:'solid',tyres:clamp(p.tyres|0,0,3),
+   splitter:!!p.splitter,skirts:!!p.skirts,diffuser:!!p.diffuser,tailbar:!!p.tailbar,whitewall:!!p.whitewall,wing:!!p.wing,halos:!!p.halos,tips:!!p.tips,hue:clamp(p.hue|0,0,4),led:!!p.led,rims:!!p.rims,letter:typeof p.letter==='string'?p.letter.slice(0,14):''};
  for(const k of ['paint','trim'])if(typeof p[k]==='string'&&/^#[a-f0-9]{6}$/i.test(p[k]))out[k]=p[k];
  return out
 }

@@ -26,9 +26,47 @@ function drawVinyl(ctx,tune,x,y,w,h){
  }
  ctx.restore()
 }
+const finishes=['solid','rainbow','uv','aurora'];
+const filmClock={value:0};
+// Both renderers use a view-dependent interference palette. The matte vinyl,
+// tyres, glass, lamps and all the sponsor marks stay outside the paint pass.
+function coatPalette(part,phase,base){
+ const a=phase+part.offset;
+ if(part.kind==='rainbow'){
+   const channel=t=>.035+.965*(.5+.5*Math.cos(t))**1.62;
+   return [.79*channel(a)+.21*base.r,.79*channel(a-2.0944)+.21*base.g,.79*channel(a+2.0944)+.21*base.b]
+ }
+ const k=.5+.5*Math.sin(a),l=.5+.5*Math.cos(a+.68);
+ const rgb=part.kind==='uv'?[.22+.73*k,.032+.23*l,.89+.105*l]:[.06+.45*l,.33+.63*k,.62+.35*l];
+ return rgb.map((v,i)=>.79*v+.21*[base.r,base.g,base.b][i])
+}
+function interference(m,kind,offset){
+ const prev=m.onBeforeCompile;
+ m.userData.film={kind,offset};
+ m.customProgramCacheKey=()=>prev.toString()+':film16';
+ m.onBeforeCompile=function(shader,gl){
+   prev.call(this,shader,gl);
+   shader.uniforms.uFilmTime=filmClock;
+   shader.uniforms.uFilmOffset={value:offset};
+   shader.uniforms.uFilmKind={value:finishes.indexOf(kind)};
+   const varying='varying vec3 filmP,filmN;\n';
+   shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',
+     '#include <begin_vertex>\nfilmP=position; filmN=normalMatrix*normal;');
+   shader.fragmentShader=varying+'uniform float uFilmTime,uFilmKind,uFilmOffset;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      vec3 filmNormal=normalize(filmN);
+      float ph=filmP.z*1.41+filmP.x*.43+(1.-abs(dot(filmNormal,normalize(vViewPosition))))*2.85
+              +filmNormal.x*.81+uFilmOffset+1.5*sin(uFilmTime*.83);
+      float k=.5+.5*sin(ph),l=.5+.5*cos(ph+.68);
+      vec3 pigment=.035+.965*pow(max(vec3(0.),.5+.5*cos(ph+vec3(0.,-2.0944,2.0944))),vec3(1.62));
+      if(uFilmKind>1.5)pigment=vec3(.22+.73*k,.032+.23*l,.89+.105*l);
+      if(uFilmKind>2.5)pigment=vec3(.06+.45*l,.33+.63*k,.62+.35*l);
+      diffuseColor.rgb=mix(diffuseColor.rgb,pow(pigment,vec3(2.2)),.80);
+   `)
+ }
+}
 const glowColors=['#00e6ff','#ff2566','#9b55ff','#8dff27','#ff9d16'];
 const trimLight=p=>glowColors[p.hue]||glowColors[0];
-const visualKey=(id,p={})=>[id,p.paint,p.trim,p.letter,p.imageId,p.rims,p.led,p.hue,p.halos,p.tips,p.wing].join('|');
+const visualKey=(id,p={})=>[id,p.paint,p.trim,p.letter,p.imageId,p.rims,p.led,p.hue,p.halos,p.tips,p.wing,p.finish,p.splitter,p.skirts,p.diffuser,p.tailbar,p.whitewall,p.tyres].join('|');
 // One metre per world unit. All rigid parts sharing a finish are batched.
 function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
   const personal=!!(tune.image||tune.letter);
@@ -72,6 +110,9 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
         diffuseColor.rgb *= 1.0+.087*bands*contact;
       `)
     }
+  }
+  if(finishes.indexOf(tune.finish)>0){
+    interference(body,tune.finish,0);interference(trim,tune.finish,1.19)
   }
   const V=(...a)=>new T.Vector3(...a), batches=new Map();
   function add(g,m,x=0,y=0,z=0){
@@ -333,6 +374,11 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
         add(new T.TorusGeometry(r,d,lod?3:6,lod?24:88).rotateY(Math.PI/2),m,at,0,0);
       }
       rim(rings,.293,tune.rims?.016:kind?.009:.007);
+      if(tune.whitewall)rim(white,.265,.022,edge+side*.014);
+      if(tune.tyres){
+        const tyreBand=mat([0,0xfffcf4,0xffcf18,0xff2648][tune.tyres]||0xffffff);
+        rim(tyreBand,.34,.007,edge+side*.001)
+      }
       if(tune.halos){
         rim(glowTrim,.326,.011,edge+side*.007);
         rim(glowTrim,.224,.009,edge+side*.033)
@@ -1018,6 +1064,38 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
     box(cf,0,y,z,span*2,.056,.365,-.16);
     box(body,0,y+.045,z+.11,2*span,.046,.138,-.27);
     box(trim,0,y+.06,z+.182,2*span,.033,.019)
+  }
+  if(tune.splitter){
+    const nose=retro?2.287:old?2.53:hyper?2.689:2.705,width=retro?.602:hyper?1.061:1.027;
+    box(cf,0,.082,-nose+.147,width*2,.056,.354);
+    box(trim,0,.093,-nose-.037,width*2,.039,.037);
+    for(const d of [-1,1]){
+      box(body,d*width,.145,-nose+.092,.042,.177,.333,-.14);
+      rod(metal,[d*width*.756,.104,-nose],[d*width*.395,.289,-nose+.45],.014)
+    }
+  }
+  if(tune.skirts)for(const d of [-1,1]){
+    const x=retro?.609:old?.898:.994;
+    box(cf,x*d,.156,.013,.141,.129,1.773);
+    box(trim,d*(x+.077),.146,.035,.021,.055,1.753);
+    for(let i=0;i<3;i++)box(body,d*(x+.068),.209,.55+.127*i,.065,.201,.068,-.47)
+  }
+  if(tune.diffuser){
+    const z=retro?1.896:old?2.176:hyper?2.408:2.389,w=retro?.59:hyper?.944:.59;
+    box(cf,0,.115,z-.142,w*2,.044,.535,-.117);
+    for(let j=-4;j<=4;j++){
+      box(cf,w*j*.247,.132,z-.064,.045,.18,.437,-.18);
+      box(trim,w*j*.247,.171,z+.151,.039,.152,.021,-.18)
+    }
+  }
+  if(tune.tailbar){
+    const y=retro?.548:old?.608:hyper?.69:electric?.426:.57;
+    const z=retro?2.124:old?2.103:hyper?2.362:electric?2.189:2.426,w=retro?.44:old?.524:hyper?.95:.536;
+    box(cf,0,y,z,w*2,.108,.073);
+    for(const d of [-1,1]){
+      for(let j=0;j<10;j++)box(brake,d*w*(.045+.1*j),y,z+.045,.082*w,.055,.022);
+      rod(cf,[d*w*.33,y,z],[d*.091,y-.174,z-.392],.022)
+    }
   }
   if(tune.led){
     const x=retro?.564:old?.807:hyper?.976:electric?.941:.886;

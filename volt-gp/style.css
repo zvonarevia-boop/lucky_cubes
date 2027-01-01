@@ -400,3 +400,28 @@ background:linear-gradient(#c6e5ff0b 1px,transparent 1px) center/22px 22px,linea
  .component button{min-width:4.7em;font-size:.88em;padding:.63em .42em}
  .unitStats{font-size:.85em}
 }
+/* Coatings and component comparisons */
+.component button.inspectDecor{flex:1;display:block;padding:0;white-space:normal;text-align:left;background:none;border:none;min-width:0;font:inherit}
+.component button.inspectDecor:hover{background:none;color:#8ce6ff}
+.inspectDecor i{display:inline-block;color:#8ce6ff;font:normal .72em var(--font);padding:.14em .35em;border:1px solid #6bdcff4a;border-radius:.28em;margin-left:.23em}
+.finishes{display:grid;grid-template-columns:repeat(4,1fr);gap:.38em;margin:.48em 0}
+#partsList .finishes button{display:flex;flex-direction:column;align-items:flex-start;gap:.32em;min-width:0;justify-content:space-between;text-align:left;border:1px solid #ffffff25;border-radius:.53em;padding:.35em;background:#1a293e}
+#partsList .finishes [aria-pressed=true]{border-color:#9ce7ff;background:#233e54;box-shadow:0 0 0 1px #9ce7ff}
+.finishes i:first-child{width:100%;height:1.04em;border-radius:.27em;display:block;background:linear-gradient(122deg,#616e80,#eceff5,#8692a1)}
+.finishes [data-finish=rainbow] i:first-child{background:linear-gradient(116deg,#fb2953,#ffb11a,#49f491,#29caff,#7d4afa,#e531a0)}
+.finishes [data-finish=uv] i:first-child{background:linear-gradient(110deg,#5b14e7,#cd3bff,#503af1,#dd30ff)}
+.finishes [data-finish=aurora] i:first-child{background:linear-gradient(123deg,#3b33b0,#2bbedf,#42ffc8,#215eb6)}
+.finishes strong{font-size:.76em;line-height:1.14;letter-spacing:-.03em;overflow-wrap:anywhere}
+.finishes span{display:flex;align-items:center;gap:.33em;font:normal .78em var(--font);color:#ffdc86}
+.finishes .coin{font-size:.76em}
+#paintBill{margin-top:.62em;font-size:.81em;color:#a6e9ff}
+#partsList #applyStyle:disabled{background:#37465e;color:#b1bfce;cursor:default}
+#applyStyle .coin{margin-left:.45em;font-size:.8em}
+#audition{position:relative;display:flex;justify-content:center;align-items:center;gap:.65em;margin:.71em 0;width:100%;height:2.86em;font-weight:720;border:1px solid #69dbff66;border-radius:.55em;background:#142e45;color:#92e7ff;overflow:hidden}
+#audition i{border-left:.7em solid currentColor;border-top:.45em solid transparent;border-bottom:.45em solid transparent}
+#audition.playing i{background:currentColor;border:0;width:.77em;height:.77em}
+#audition.playing em{position:absolute;height:3px;bottom:0;left:0;background:#7de3ff;animation:listen 3.2s linear forwards}
+@keyframes listen{from{width:0}to{width:100%}}
+#dialog .unitNote{margin-top:.6em}
+#dialog:has(#audition) h2{font-size:min(6.6vw,3.8vh,38px)}
+@media(max-aspect-ratio:1/1),(max-height:570px){.finishes{grid-template-columns:repeat(2,1fr)}#partsList .finishes button{display:grid;grid-template-columns:1.36em 1fr auto;align-items:center}}
