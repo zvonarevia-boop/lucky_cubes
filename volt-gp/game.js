@@ -35,7 +35,7 @@ function choosePage(ids,size,i,onPage){
  $('prev').onclick=()=>onPage(ids[wrap(p-1,n)*size]);$('next').onclick=()=>onPage(ids[(p+1)%n*size]);
  return ids.slice(p*size,(p+1)*size)
 }
-function changeLaps(n){profile.laps=clamp(n,2,5);save();drawLaps()}
+function changeLaps(n){profile.laps=clamp(profile.laps+n,2,5);save();drawLaps()}
 function drawLaps(){
  $('lapsVal').textContent=profile.laps;
  $('less').disabled=profile.laps===2;$('more').disabled=profile.laps===5;

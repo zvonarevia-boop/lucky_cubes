@@ -32,7 +32,7 @@ function disconnected(q,msg='Соперник вышел'){
  }
 }
 function connectDuel(code,host,pilot){
- const q=room={host,code,pilot,session:token(),ready:false,seen:Date.now(),offset:0,rtt:Infinity,seq:0,lastSeq:-1,localAt:Date.now()+6500};
+ const q=room={host,code,pilot,session:token(),ready:false,seen:Date.now(),offset:0,rtt:Infinity,seq:0,lastSeq:-1,localAt:Date.now()+11000};
  const active=()=>room===q;
  const fail=msg=>{
    if(!active()||q.channel)return;
@@ -135,7 +135,14 @@ function connectDuel(code,host,pilot){
    const target='volt-gp-'+code;
    q.deadline=setTimeout(()=>fail('Нет связи. Проверьте интернет или создайте новое лобби.'),22000);
    try{
-     const peer=q.peer=new Peer(host?target:'volt-pilot-'+q.session,{secure:true,debug:0});
+     // Keep PeerJS's public STUN/TURN pool and try TCP as well on networks without UDP.
+     const config=window.peerjs?.util?.defaultConfig;
+     const opts={secure:true,debug:1};
+     if(config?.iceServers)opts.config={...config,iceServers:config.iceServers.map(server=>{
+       const urls=[server.urls].flat();
+       return {...server,urls:[...urls,...urls.filter(u=>/^turn:[^?]+$/.test(u)).map(u=>u+'?transport=tcp')]}
+     })};
+     const peer=q.peer=new Peer(host?target:'volt-pilot-'+q.session,opts);
      peer.on('open',()=>{
        if(!active()||q.channel)return;
        clearTimeout(q.deadline);
