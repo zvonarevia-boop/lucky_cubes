@@ -44,9 +44,9 @@ function rearCameras(view,r,origin){
    for(const [j,m] of cabinMirrors(W,H,r.id).entries()){
      const d=m.side,head=r.head;
      if(fresh){
-       lens.position.set(origin.x+.66*d*Math.cos(head),cockpits[r.id][0]-.046,origin.z+.66*d*Math.sin(head));
+       lens.position.set(origin.x+.66*d*Math.cos(head),(origin.y||0)+cockpits[r.id][0]-.046,origin.z+.66*d*Math.sin(head));
        lens.aspect=m.width/m.height;
-       lens.rotation.set(-.064,Math.PI-head+d*.225,0,'YXZ');
+       lens.rotation.set(-.064-(r.free?view.hero.rotation.x:0),Math.PI-head+d*.225,0,'YXZ');
        lens.updateProjectionMatrix();renderer.setRenderTarget(targets[j]);renderer.autoClear=true;
        renderer.render(view.root,lens);renderer.setRenderTarget(null)
      }

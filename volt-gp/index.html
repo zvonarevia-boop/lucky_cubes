@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b1019">
 <title>VOLT GP — Формульные гонки</title>
-<meta name="description" content="Гоняйся с другом по ссылке или с семью соперниками на десяти трассах. 10 машин, от ретро до гиперкара.">
+<meta name="description" content="Исследуй Порто-Венто с другом по ссылке, дрифтуй и гоняйся на десяти трассах. 10 машин, от ретро до гиперкара.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -38,6 +38,7 @@
   <div class="brand"><svg viewBox="0 0 59 34"><path fill="#ff263e" d="M0 2H12L18 20 34 2H47L20 32H11ZM26 32L52 2H59L33 32Z"/></svg>VOLT<em>GP</em></div>
   <nav>
    <button data-tab="0"><svg><use href="#flag"/></svg>Гонка</button>
+   <button id="roam" title="Свободная езда" aria-label="Мир · свободная езда"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M17 7l-3.1 6.9L7 17l3.1-6.9Z"/></svg>Мир</button>
    <button data-tab="1"><svg><use href="#shop"/></svg>Магазин</button>
    <button data-tab="2"><svg viewBox="0 0 24 24"><path d="M2 21V8L12 3l10 5v13M6 21V11h12v10M6 14h12M6 17h12"/></svg>Гараж</button>
    <button id="lobby"><svg><use href="#users"/></svg>Лобби</button>
@@ -78,6 +79,7 @@
   <div class="pos"><b id="position">8</b><span id="field">/ 8</span></div>
   <div><small>Круг <b id="lap">1 / 2</b></small><div id="time">00:00.000</div></div>
  </div>
+ <div id="tourHud" hidden><button id="atlasBtn" title="Карта"><svg viewBox="0 0 24 24"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></svg><span id="mapKey">M</span></button><div><b id="district"></b><small id="driftScore"></small></div></div>
  <div class="topright">
   <button class="round sound" aria-label="Звук"><svg><use href="#audio"/></svg></button>
   <button id="cam" class="round" aria-label="Сменить камеру"><svg><use href="#camera"/></svg></button>
@@ -109,5 +111,5 @@
 </section>
 <div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true"></section></div>
 <div id="loading"><span class="loadmark">Minecraft<sup>TM</sup></span><div class="brand">VOLT<em>GP</em></div><div class="loader"></div></div>
-<script src="three.min.js"></script><script src="race.js?v=16"></script><script src="art.js?v=16"></script><script src="car.js?v=16"></script><script src="world.js?v=16"></script><script src="fallback.js?v=16"></script><script src="effects.js?v=16"></script><script src="peerjs.min.js?v=4"></script><script src="lobby.js?v=16"></script><script src="cockpit.js?v=16"></script><script src="workshop.js?v=16"></script><script src="game.js?v=16"></script>
+<script src="three.min.js"></script><script src="race.js?v=17"></script><script src="art.js?v=17"></script><script src="car.js?v=17"></script><script src="world.js?v=17"></script><script src="fallback.js?v=17"></script><script src="effects.js?v=17"></script><script src="peerjs.min.js?v=4"></script><script src="lobby.js?v=17"></script><script src="cockpit.js?v=17"></script><script src="workshop.js?v=17"></script><script src="coast.js?v=17"></script><script src="coast-view.js?v=17"></script><script src="coast-lite.js?v=17"></script><script src="game.js?v=17"></script>
 </body></html>

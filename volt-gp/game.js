@@ -1,12 +1,12 @@
 'use strict';
 const $=s=>document.getElementById(s),all=s=>[...document.querySelectorAll(s)],icon=(s,cl='')=>'<svg class="'+cl+'"><use href="#'+s+'"/></svg>';
-const coin='<i class="coin"></i>',price=n=>n.toLocaleString('ru-RU'),key='voltgp.save.v1';
+const coin='<i class="coin"></i>',price=n=>n.toLocaleString('ru-RU'),key=globalThis.portEdition?'voltgp.store.v1':'voltgp.save.v1';
 function fmt(s){let ms=Math.floor(s*1000);return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')}
-const defaults={gas:'KeyW',brake:'KeyS',left:'KeyA',right:'KeyD',hand:'Space',nitro:'ShiftLeft',down:'KeyQ',up:'KeyE',lights:'KeyL',fogs:'KeyF',reset:'KeyR',cam:'KeyC',wiper:'KeyV',pause:'Escape'};
-const labels={gas:'Газ',brake:'Тормоз',left:'Налево',right:'Направо',hand:'Ручник',nitro:'Нитро',down:'Передача −',up:'Передача +',lights:'Фары',fogs:'Туманки',reset:'На трассу',cam:'Камера',wiper:'Дворники',pause:'Пауза'};
+const defaults={gas:'KeyW',brake:'KeyS',left:'KeyA',right:'KeyD',hand:'Space',nitro:'ShiftLeft',down:'KeyQ',up:'KeyE',lights:'KeyL',fogs:'KeyF',reset:'KeyR',cam:'KeyC',wiper:'KeyV',atlas:'KeyM',pause:'Escape'};
+const labels={gas:'Газ',brake:'Тормоз',left:'Налево',right:'Направо',hand:'Ручник',nitro:'Нитро',down:'Передача −',up:'Передача +',lights:'Фары',fogs:'Туманки',reset:'На трассу',cam:'Камера',wiper:'Дворники',atlas:'Карта мира',pause:'Пауза'};
 const limits=[0,24,30,40,45,60,75,90,100,120,144,165,240];
 const profile={parts:{},wins:0,unlocked:0,fps:0,track:0,car:8,credits:0,own:[],fresh12:true,records:[],manual:false,audio:true,high:false,laps:2,keys:{...defaults},nick:''};
-const resumeKey='voltgp.solo.v3';
+const resumeKey=globalThis.portEdition?'voltgp.store.solo.v3':'voltgp.solo.v3';
 // The free starting car is always available, never recorded as a purchase.
 const availableCars=()=>[8,...profile.own];
 let resumeData=null;
@@ -35,6 +35,8 @@ if(!profile.keys.wiper)profile.keys.wiper=['KeyV','KeyB','KeyN',...Array.from({l
 if(!profile.keys.nitro){
  profile.keys.nitro=['ShiftLeft','ShiftRight','KeyN','KeyB','KeyX',...Array.from({length:26},(_,j)=>'Key'+String.fromCharCode(65+j))].find(k=>!Object.values(profile.keys).includes(k))
 }
+if(!profile.keys.atlas)profile.keys.atlas=['KeyM','KeyG','KeyJ',...Array.from({length:26},(_,j)=>'Key'+String.fromCharCode(65+j))].find(k=>!Object.values(profile.keys).includes(k));
+if(![0,1,2].includes(profile.detail))profile.detail=2;
 if(!profile.season14){
  profile.season14=true;profile.track=0;
  profile.previousRecords=profile.records;profile.records=[]
@@ -330,7 +332,7 @@ const shop=selectable.slice().sort((a,b)=>cars[a][7]-cars[b][7]);
 const shopCar=()=>shop.find(i=>i!==8&&!profile.own.includes(i))??profile.car;
 function forgetRun(){resumeData=null;try{localStorage.removeItem(resumeKey)}catch{}}
 function checkpoint(){
- if(!race||race.online||race.finished||!['race','paused'].includes(state)||race.time<.01)return;
+ if(!race||race.free||race.online||race.finished||!['race','paused'].includes(state)||race.time<.01)return;
  const {tr,cfg,...data}=race;data.track=tr.id;data.garage15=true;
  resumeData=data;
  try{localStorage.setItem(resumeKey,JSON.stringify(data))}catch{}
@@ -351,6 +353,9 @@ function drawLaps(){
 }
 $('less').onclick=()=>changeLaps(-1);$('more').onclick=()=>changeLaps(1);
 $('lobby').onclick=()=>duelScreen();
+$('roam').onclick=()=>atlasScreen();
+$('atlasBtn').onclick=()=>atlasScreen(true);
+$('map').onclick=()=>{if(race?.free)atlasScreen(true)};
 let view,tab=0,chosen=profile.car,state='menu',race,clock,count,lastCount,pending=0,angle=0,held={},dialog='';
 const thumbs=circuits.map((_,i)=>panorama(i,true));
 function route(i){
@@ -365,6 +370,7 @@ function setMode(manual){
  $('shifts').hidden=!manual
 }
 function showMenu(t=0,id=profile.car){
+ if(view.land)exitCoast(view);
  fitting='';previewingPaint=false;
  clearInterval(settleTimer);closeDialog();state='menu';tab=t;chosen=id;angle=0;resetKeys();engine(0,0);
  if(view.seatRig){view.seatRig.base.remove?.();view.seatRig.visor?.remove?.();view.seatRig=null;$('interior').width=1;$('interior').height=1}
@@ -451,7 +457,10 @@ let binding='';
 function setupKeys(){
  binding='';
  const items=Object.keys(defaults).map(k=>'<label>'+labels[k]+'<button class="bind" data-bind="'+k+'">'+keyName(profile.keys[k])+'</button></label>').join('');
- openDialog('keys','Настройки','<label class="quality">Разрешение графики<select id="quality"><option value="4k">4K · 3840 × 2160</option><option value="auto">Авто · до 4K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><label class="quality">Лимит FPS<select id="fpsLimit">'+limits.map(n=>'<option value="'+n+'">'+(n?n+' FPS':'Без ограничения')+'</option>').join('')+'</select></label><p id="resolution"></p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Кнопка камеры переключает вид сзади, из кабины и сверху. В кабине доступны дворники. Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
+ openDialog('keys','Настройки','<label class="quality">Детализация<select id="detail"><option value="2">Ультра · RTX 3060 Ti</option><option value="1">Высокая · RTX 3060</option><option value="0">Лёгкая</option></select></label><p id="detailInfo"></p><label class="quality">Разрешение графики<select id="quality"><option value="4k">4K · 3840 × 2160</option><option value="auto">Авто · до 4K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><label class="quality">Лимит FPS<select id="fpsLimit">'+limits.map(n=>'<option value="'+n+'">'+(n?n+' FPS':'Без ограничения')+'</option>').join('')+'</select></label><p id="resolution"></p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Кнопка камеры переключает вид сзади, из кабины и сверху. В кабине доступны дворники. Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
+ const detail=$('detail');detail.value=String(profile.detail);
+ const details=()=>{$('detailInfo').textContent=profile.detail!==view.detail&&view.renderer?'Новый профиль применится после перезагрузки игры.':view.renderer?'Текстуры болида до '+Math.round(view.paintScale*1024)+' пикселей. '+(view.detail?'Отражения окружения на кузове.':'Упрощённое освещение.'):'Включён режим совместимости. Для объёмного освещения нужен WebGL.'};
+ detail.onchange=()=>{profile.detail=Number(detail.value);save();details()};details();
  const fps=$('fpsLimit');fps.value=String(profile.fps);
  fps.onchange=()=>{profile.fps=Number(fps.value);nextFrame=0;save()};
  const menu=$('quality');menu.value=profile.renderMode||'4k';
@@ -576,16 +585,16 @@ function drawTags(r,camera){
    if((me&&inside)||(!me&&(o.finish||o.dnf))){el.style.visibility='hidden';continue}
    let x,y,d;
    if(cam){
-     const delta=me?0:raceGap(o,r);
+     const delta=me||r.free?0:raceGap(o,r);
      if(!me&&(delta<=(inside?-180:-30)||delta>=295)){el.style.visibility='hidden';continue}
-     const p=r.tr.at(o.s,o.x);
-     anchor.set(p.x,1.35,p.z);
+     const p=r.free?{x:o.px,z:o.pz}:r.tr.at(o.s,o.x);
+     anchor.set(p.x,1.35+(r.free?o.y:0),p.z);
      d=anchor.distanceTo(cam.position);
      anchor.project(cam);
      if(anchor.z>1||anchor.z< -1){el.style.visibility='hidden';continue}
      x=(.5+.5*anchor.x)*W;y=(.5-.5*anchor.y)*H
-   }else if(view.tagPoint){
-     const p=view.tagPoint(o,me);
+   }else if(view.tagPoint||r.free){
+     const p=r.free?o.portTag:view.tagPoint(o,me);
      if(!p){el.style.visibility='hidden';continue}
      x=p[0]*W;y=p[1]*H;d=p[2]
    }else{el.style.visibility='hidden';continue}
@@ -619,18 +628,28 @@ function launch(r,waiting=false){
  race=r;race.serial=race.serial||token();savedAt=race.time;
  r.equip(partsFor(r.id));r.season14=true;
  $('boostKey').textContent=profile.keys.nitro==='ShiftLeft'?'Shift':keyName(profile.keys.nitro);
- view.load(r.tr.id,r.id,partsFor(r.id));view.grid(r);prepareTags(r);
+ view.load(r.tr.id,r.id,partsFor(r.id));view.grid(r);
+ if(r.free)enterCoast(view,r);
+ $('hud').classList.toggle('freeTour',!!r.free);$('tourHud').hidden=!r.free;
+ $('mapKey').textContent=keyName(profile.keys.atlas);
+ prepareTags(r);
  $('field').textContent='/ '+(r.bots.length+1);$('shifts').hidden=!r.manual;
  $('peerName').hidden=!r.online;
  if(r.online)$('peerName').textContent='◆ '+r.bots[0].name+' · '+cars[r.bots[0].id][0];
  $('hud').hidden=false;$('menu').hidden=true;
- count=3;lastCount=4;pending=0;nextFrame=0;state=waiting?'waiting':'race';clock=0;lag=0;
+ count=r.free?0:3;lastCount=4;pending=0;nextFrame=0;state=waiting?'waiting':'race';clock=0;lag=0;
  view.frameCost=0;cameraHUD();lightState();updateHud();drawDrive(false)
 }
 function resume(){closeDialog();state='race';clock=0;audioInit()}
 function pause(){
  if(!['race','waiting'].includes(state))return;
  resetKeys();engine(0,0);
+ if(race.free&&state==='race'){
+   if(dialog==='atlas'){leaveAtlas();return}
+   if(dialog==='quit'){closeDialog();return}
+   if(!race.online)state='paused';
+   openDialog('quit','Свободная езда','<p>Для дрифта разгонитесь, поверните и удерживайте ручник вместе с газом. Для заднего хода удерживайте тормоз после остановки.</p>'+ (race.online?'<p>Поездка друга продолжается.</p>':''),[['Продолжить',resume],['Открыть карту',()=>{resume();atlasScreen(true)}],['Выйти в меню',leaveMenu]]);return
+ }
  if(race.online){
    if(dialog==='quit'){closeDialog();return}
    openDialog('quit','Сетевой заезд','<p>Гонка продолжается. Если вы выйдете, соперник увидит отметку о сходе.</p>',[['Продолжить',closeDialog],['Покинуть заезд',leaveMenu]]);return
@@ -701,11 +720,12 @@ function switchCam(){
  cameraHUD();save()
 }
 function drawDrive(brake){
- view.drive(race,brake,profile.high);
+ if(race.free)coastDrive(view,race,brake,profile.high);else view.drive(race,brake,profile.high);
  if(profile.high==='seat')drawInterior(view,race,$('interior'),race.time-Math.max(0,count));
  drawTags(race,profile.high)
 }
 function action(k){
+ if(k==='atlas'&&race?.free){if(dialog==='atlas')leaveAtlas();else atlasScreen(true);return}
  if(k==='pause'){if(state==='paused')resume();else pause();return}
  if(state!=='race'||dialog)return;
  if(k==='cam')switchCam();
@@ -722,6 +742,7 @@ window.addEventListener('keydown',e=>{
  if(e.altKey||e.ctrlKey||e.metaKey)return;
  const code=e.code;
  if(dialog==='keys'&&binding){e.preventDefault();if(!e.repeat)assignKey(code);return}
+ if(code==='Escape'&&dialog==='atlas'){leaveAtlas();return}
  if(code==='Escape'&&['keys','duel','resume','pilot','locked','admission','storage','motor'].includes(dialog)){shutdown();clearLink();closeDialog();return}
  const k=actionOf(code);
  if(!k||state==='menu'||state==='finish')return;
@@ -742,6 +763,7 @@ all('[data-key]').forEach(b=>{
 });
 all('[data-gear]').forEach(b=>b.onpointerdown=e=>{e.preventDefault();shift(+b.dataset.gear)});
 function drawMap(){
+ if(race.free){coastMap(race);return}
  const c=$('map').getContext('2d'),tr=race.tr,s=Math.min(372/tr.w,278/tr.h);
  const pt=p=>[215+(p.x-tr.minX-tr.w/2)*s,165+(p.z-tr.minZ-tr.h/2)*s];
  c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,430,330);c.lineJoin='round';c.beginPath();
@@ -785,6 +807,7 @@ function updateHud(){
  for(let b of all('[data-key]'))b.classList.toggle('pressed',!!held[b.dataset.key]);
  if(view.mapTime==null||r.time-view.mapTime>.033||r.time<=view.mapTime){drawMap();view.mapTime=r.time}
  if(profile.high!=='seat'&&(view.dialKey!==r.gear*1000+Math.round(r.v*3.6)||!r.time)){drawDial();view.dialKey=r.gear*1000+Math.round(r.v*3.6)}
+ if(r.free)coastHud(r);
  weatherFX(r)
 }
 // Budget only drawing. Fixed-step physics, network traffic, timers and
@@ -847,7 +870,7 @@ function frame(now){
  if(race.online)broadcastPose();
  else if(race.time-savedAt>2){checkpoint();savedAt=race.time}
  if(!present&&!race.finished)return;
- engine(race.rpm,gas||race.boosting);updateHud();drawDrive(brake);
+ engine(race.free&&dialog?0:race.rpm,gas||race.boosting);updateHud();drawDrive(brake);
  if(race.finished)finish()
 }
 window.addEventListener('resize',()=>{if(!view)return;if(state==='menu')view.menu(angle);else{view.size(true);drawDrive(false);weatherFX(race)}});
@@ -861,4 +884,4 @@ function boot(){
  }
  $('loading').hidden=true;requestAnimationFrame(frame);save();if(invitation())duelScreen()
 }
-document.fonts.ready.then(boot)
+document.fonts.ready.then(()=>typeof platformStart==='function'?platformStart(boot):boot())

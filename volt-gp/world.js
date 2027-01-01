@@ -345,17 +345,18 @@ function model(id,lod,density=4,parts={}){
 class View {
  constructor(el){
    this.el=el;this.root=new T.Scene();this.cam=new T.PerspectiveCamera(54,1,.075,1500);
-   const renderer=this.renderer=new T.WebGLRenderer({canvas:el,antialias:false,powerPreference:'high-performance'});
+   this.detail=typeof profile==='undefined'?2:profile.detail??2;
+   const renderer=this.renderer=new T.WebGLRenderer({canvas:el,antialias:this.detail===2,powerPreference:'high-performance'});
    // One dense 8K livery for the featured car. Avoid keeping a second
    // large atlas alive when the player previews another car.
    const maximum=renderer.capabilities?.maxTextureSize||4096;
    const small=typeof navigator!=='undefined'&&navigator.deviceMemory<=4;
    this.skyWidth=small?Math.min(maximum,4096):maximum;
-   this.paintScale=!small&&maximum>=8192&&renderer.capabilities?.isWebGL2?8:Math.min(4,maximum/1024);
+   this.paintScale=this.detail===0?Math.min(2,maximum/1024):!small&&maximum>=8192&&renderer.capabilities?.isWebGL2?8:Math.min(4,maximum/1024);
    renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
    this.root.environment=environment();
    const sun=this.sun=new T.DirectionalLight('#fff0d6',2.45);
-   sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+   sun.castShadow=true;const dim=this.detail===2&&!small&&maximum>=4096?4096:this.detail?2048:1024;sun.shadow.mapSize.set(dim,dim);
    Object.assign(sun.shadow.camera,{left:-5,right:5,bottom:-5,top:5,near:1,far:65});
    sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.012;sun.shadow.bias=-.00015;
    this.hemi=new T.HemisphereLight('#d9eeff','#c6b9b1',1.25);
@@ -369,7 +370,7 @@ class View {
  load(i,id,parts={}){
    this.hasFilm=finishes.indexOf(parts.finish)>0;
    if(this.index!==i){
-     this.refreshed=-Infinity;
+     this.refreshed=-Infinity;this.probeAt=null;
      if(this.world)free(this.world);
      let tr=this.tr=circuits[i];this.index=i;
      const group=this.world=new T.Group();this.root.add(group);
@@ -391,6 +392,10 @@ class View {
      if(this.paintScale===8&&this.hero){free(this.hero);this.hero=null}
      const car=reuse?this.spare.car:model(id,false,this.paintScale,parts);
      if(this.hero){this.hero.removeFromParent();this.spare={look:this.look,car:this.hero}}
+     if(this.detail&&this.renderer.setRenderTarget)car.traverse(obj=>{
+       const m=obj.material;
+       if(m?.userData.coated)polishCar(m,this)
+     });
      this.look=look;this.id=id;this.hero=car;this.root.add(car);this.refreshed=-Infinity;
    }
  }
@@ -402,7 +407,7 @@ class View {
  }
  grid(r){
    for(let o of this.rivals)free(o);
-   this.rivals=r.bots.map(b=>{let m=model(b.id,true,1,b.style);exhaustTrail(m);this.root.add(m);return m});
+   this.rivals=r.bots.map(b=>{let m=b.remote&&this.detail?model(b.id,false,this.detail===2?4:2,b.style):model(b.id,true,1,b.style);if(!m.userData.puff)exhaustTrail(m);this.root.add(m);return m});
    this.driving=true;this.refreshed=-Infinity;this.quality=1;this.key.intensity=.74;this.size(true);
  }
  pose(car,s,x,yaw=0){
@@ -441,7 +446,7 @@ class View {
    const shadow=this.renderer.shadowMap;
    shadow.autoUpdate=time===0||!this.sunTick||this.driving&&(time<this.sunTick||time-this.sunTick>=(this.quality<.8?.042:.017));
    if(shadow.autoUpdate)this.sunTick=time;
-   this.renderer.render(this.root,c);shadow.autoUpdate=true
+   studioReflections(this,time);this.renderer.render(this.root,c);shadow.autoUpdate=true
  }
  menu(angle=0){
    this.driving=false;this.cam.near=.075;this.quality=1;this.angle=angle;this.rivals.forEach(m=>m.visible=false);
@@ -511,5 +516,59 @@ class View {
    c.rotation.order='YXZ';
    c.rotation.set(far?-.203:-.173,-yaw,-r.steer*speed*.025+noise*Math.sin(r.time*31)*.09);
    this.render()
+ }
+}
+
+// A local cubemap shows the real roadside skyline in the lacquer. Update
+// one face at a time in motion, with the subject removed from the capture.
+function studioReflections(v,t){
+ if(!v.detail||!v.renderer.setRenderTarget||!v.hero)return;
+ const p=v.hero.position,reset=!v.probeAt||v.probeAt.distanceToSquared(p)>3200||t<v.probeTime;
+ if(!reset&&(t-v.probeTime<(v.detail===2?.048:.09)||!v.driving&&v.probeAt.distanceToSquared(p)<1))return;
+ if(!v.probe){
+   const buffer=new T.WebGLCubeRenderTarget(v.detail===2?384:192);
+   const cube=new T.CubeCamera(.35,3800,buffer);
+   cube.coordinateSystem=T.WebGLCoordinateSystem;cube.updateCoordinateSystem();
+   v.probe={cube,buffer};(v.streetMap??={}).value=buffer.texture
+ }
+ const {cube,buffer}=v.probe;
+ cube.position.copy(p);cube.position.y+=1.02;cube.updateMatrixWorld(true);
+ const renderer=v.renderer,auto=renderer.shadowMap.autoUpdate,prior=renderer.getRenderTarget();
+ const before=v.hero.visible;
+ renderer.shadowMap.autoUpdate=false;v.hero.visible=false;
+ try{
+   for(let j=0;j<(reset?6:1);j++){
+     const side=v.probeSide++%6;
+     renderer.setRenderTarget(buffer,side);
+     renderer.render(v.root,cube.children[side])
+   }
+ }finally{v.hero.visible=before;renderer.setRenderTarget(prior);renderer.shadowMap.autoUpdate=auto}
+ v.probeAt=p.clone();v.probeTime=t;
+}
+
+function polishCar(m,view){
+ if(m.userData.polished)return; m.userData.polished=true;
+ const prev=m.onBeforeCompile,prior=m.customProgramCacheKey();
+ m.customProgramCacheKey=()=>prior+':lacquer17';
+ m.onBeforeCompile=function(shader,gl){
+   prev.call(this,shader,gl);
+   shader.uniforms.street=(view.streetMap??={value:null});
+   shader.vertexShader='varying vec3 panelPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n panelPoint=position;');
+   shader.fragmentShader='varying vec3 panelPoint; uniform samplerCube street;\n'+shader.fragmentShader
+    .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      vec3 cell=floor(panelPoint*1490.);
+      float flakes=fract(sin(dot(mod(cell,300.),vec3(13.13,71.5,17.33)))*17132.21);
+      float detailFade=1.-smoothstep(.0008,.0045,length(fwidth(panelPoint)));
+      roughnessFactor=clamp(roughnessFactor+(flakes-.5)*.105*detailFade,.085,.52);
+    `)
+    .replace('#include <opaque_fragment>',`
+      vec3 eyeRay=normalize(vViewPosition);
+      vec3 ray=inverseTransformDirection(reflect(-eyeRay,normal),viewMatrix);
+      vec3 reflected=textureCube(street,ray).rgb;
+      float grazing=pow(1.-clamp(dot(eyeRay,normal),0.,1.),3.);
+      outgoingLight=mix(outgoingLight,reflected*(.72+.28*diffuseColor.rgb),.068+.26*grazing);
+      outgoingLight+=reflectedLight.directSpecular*(.08*detailFade*pow(flakes,12.));
+      #include <opaque_fragment>
+    `)
  }
 }

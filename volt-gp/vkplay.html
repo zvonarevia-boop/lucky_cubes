@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1019">
+<title>VOLT GP — Формульные гонки</title>
+<meta name="description" content="Исследуй Порто-Венто с другом по ссылке, дрифтуй и гоняйся на десяти трассах. 10 машин, от ретро до гиперкара.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=17">
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<symbol id="flag" viewBox="0 0 24 24"><path d="M4 21V4C10 0 14 8 21 4V15C15 19 10 11 4 15"/><path fill="currentColor" stroke="none" d="M4 4L10 3V9L4 10M10 9L16 10V16L10 14M16 5L21 4V10L16 10"/></symbol>
+<symbol id="shop" viewBox="0 0 24 24"><path d="M5 8H19L21 21H3ZM9 10V6A3 3 0 0 1 15 6V10"/></symbol>
+<symbol id="audio" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3ZM16 8Q20 12 16 16M19 5Q25 12 19 19"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3ZM16 9L22 15M22 9L16 15"/></symbol>
+<symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9A3 3 0 1 1 14 11Q12 12 12 14M12 17V17.1"/></symbol>
+<symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"/></symbol>
+<symbol id="road" viewBox="0 0 24 24"><path d="M8 4L3 20M16 4L21 20M12 4V7M12 11V13M12 17V20"/></symbol>
+<symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20Q2 14 9 14T16 20M16 4C21 4 21 11 16 11M18 14Q22 15 22 20"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M5 5V19M12 5V19M19 5V12H5"/><circle cx="5" cy="5" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="19" cy="5" r="1"/><circle cx="5" cy="19" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></symbol>
+<symbol id="double" viewBox="0 0 36 28"><path fill="currentColor" stroke="none" d="M0 26L12 2H19L7 26ZM11 26L23 2H30L18 26Z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="5" d="M7.5 5V19M16.5 5V19"/></symbol>
+<symbol id="camera" viewBox="0 0 24 24"><path d="M3 7H7L9 4H15L17 7H21V20H3Z"/><circle cx="12" cy="13" r="4"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M5 5L19 19M19 5L5 19"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path stroke-width="3" d="M4 12L10 18L20 6"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><path d="M5 10H19V21H5ZM8 10V7A4 4 0 1 1 16 7V10"/></symbol>
+<symbol id="lights" viewBox="0 0 24 24"><path d="M11 5Q21 5 21 12T11 19Q8 12 11 5ZM2 7H7M2 12H6M2 17H7"/></symbol>
+<symbol id="fogs" viewBox="0 0 24 24"><path d="M13 5Q22 5 22 12T13 19Q10 12 13 5ZM1 9L9 6M1 14L9 11M1 19L9 16M5 5Q7 7 5 10T5 16T5 20"/></symbol>
+<symbol id="restore" viewBox="0 0 24 24"><path d="M3 4V10H9M3 10A9 9 0 1 1 4 16"/></symbol>
+<symbol id="hand" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M4 5Q-1 12 4 19M20 5Q25 12 20 19M12 9V12M12 15V15.2"/></symbol>
+</defs></svg>
+<canvas id="view"></canvas>
+<main id="menu">
+ <header>
+  <div class="brand"><svg viewBox="0 0 59 34"><path fill="#ff263e" d="M0 2H12L18 20 34 2H47L20 32H11ZM26 32L52 2H59L33 32Z"/></svg>VOLT<em>GP</em></div>
+  <nav>
+   <button data-tab="0"><svg><use href="#flag"/></svg>Гонка</button>
+   <button id="roam" title="Свободная езда" aria-label="Мир · свободная езда"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M17 7l-3.1 6.9L7 17l3.1-6.9Z"/></svg>Мир</button>
+   <button data-tab="1"><svg><use href="#shop"/></svg>Магазин</button>
+   <button data-tab="2"><svg viewBox="0 0 24 24"><path d="M2 21V8L12 3l10 5v13M6 21V11h12v10M6 14h12M6 17h12"/></svg>Гараж</button>
+   <button id="lobby"><svg><use href="#users"/></svg>Лобби</button>
+   <button id="pilot" title="Изменить ник" aria-label="Мой ник"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2Z"/></svg><span id="pilotName">Мой ник</span></button>
+  </nav>
+  <div class="tools"><span id="cash"><i class="coin"></i><b id="balance">0</b></span>
+   <button class="sound round" aria-label="Звук"><svg><use href="#audio"/></svg></button>
+   <button id="fullscreen" class="round" aria-label="На весь экран"><svg><use href="#full"/></svg></button>
+   <button class="round" id="tips" title="Графика и управление" aria-label="Настроить графику и управление"><svg><use href="#help"/></svg></button>
+  </div>
+ </header>
+ <section class="info" id="raceInfo">
+  <div class="over"><i id="nation"></i><span id="country"></span></div>
+  <h1 id="name"></h1>
+  <div id="stats"></div><div id="stageInfo"></div>
+  <div class="setup"><div id="gearbox"><div class="small"><svg><use href="#gear"/></svg>Коробка передач</div>
+  <div class="switch"><button data-mode="0">Автомат</button><button data-mode="1">Ручная</button></div></div>
+  <div id="lapsBox"><div class="small">Круги</div><div class="switch lapper"><button id="less" aria-label="На круг меньше">−</button><b id="lapsVal">2</b><button id="more" aria-label="На круг больше">+</button></div></div></div>
+  <div id="best"></div>
+ </section>
+ <section id="carInfo" class="info" hidden></section>
+ <div id="spin" hidden></div>
+ <section id="pit" hidden>
+   <div class="over line">Гараж / Тюнинг</div><h1 id="pitName"></h1><div id="pitStats"></div>
+   <div id="pitTabs"><button data-pit="0">Детали</button><button data-pit="1">Окраска</button><button data-pit="2">Декор</button></div>
+   <div id="partsList"></div>
+ </section>
+ <footer>
+  <div class="choice"><div class="picker"><div class="small" id="caption"></div><div id="paging"><button id="prev" aria-label="Назад по списку"><svg><use href="#chev"/></svg></button><span id="pageNo"></span><button id="next" aria-label="Вперёд по списку"><svg><use href="#chev"/></svg></button></div></div><div id="items"></div></div>
+  <div class="action"><button id="current"></button><button class="primary" id="go"></button></div>
+ </footer>
+</main>
+<section id="hud" hidden>
+ <div id="boostFX"></div>
+ <button id="nitro" data-key="nitro" aria-label="Нитро"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14 2 4 14h7l-1 8 10-13h-7Z"/></svg><span>НИТРО <b id="boostKey">Shift</b></span><i><i id="tank"></i></i></button>
+ <div id="driverTags"></div><canvas id="interior" hidden></canvas><div id="fx"></div>
+ <div class="topleft">
+  <div class="pos"><b id="position">8</b><span id="field">/ 8</span></div>
+  <div><small>Круг <b id="lap">1 / 2</b></small><div id="time">00:00.000</div></div>
+ </div>
+ <div id="tourHud" hidden><button id="atlasBtn" title="Карта"><svg viewBox="0 0 24 24"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></svg><span id="mapKey">M</span></button><div><b id="district"></b><small id="driftScore"></small></div></div>
+ <div class="topright">
+  <button class="round sound" aria-label="Звук"><svg><use href="#audio"/></svg></button>
+  <button id="cam" class="round" aria-label="Сменить камеру"><svg><use href="#camera"/></svg></button>
+  <button id="pauseBtn" class="round" aria-label="Пауза"><svg><use href="#pause"/></svg></button>
+ </div>
+ <div id="accessories">
+  <button id="lightBtn" aria-label="Фары" title="Фары" class="round"><svg><use href="#lights"/></svg></button>
+  <button id="fogBtn" aria-label="Противотуманные фары" title="Противотуманки" class="round"><svg><use href="#fogs"/></svg></button>
+  <button class="round" id="wiperBtn" aria-label="Дворники" hidden><svg viewBox="0 0 24 24"><path d="M2 7Q12 .6 22 7l-4 10Q12 14.8 6 17Z"/><path d="M12 19 6.7 8.5M4.6 9.7Q9 6.5 13 7"/><circle cx="12" cy="19" r="1.25"/></svg></button>
+  <button id="resetBtn" aria-label="На трассу" title="На трассу" class="round"><svg><use href="#restore"/></svg></button>
+ </div><div id="peerName" hidden></div>
+ <canvas id="map" width="860" height="660"></canvas>
+ <div id="signal"></div>
+ <div id="hint"></div>
+ <div class="drivepad left">
+  <button data-key="left" aria-label="Налево"><svg style="transform:rotate(180deg)"><use href="#chev"/></svg></button>
+  <button data-key="right" aria-label="Направо"><svg><use href="#chev"/></svg></button>
+ </div>
+ <div class="dash">
+  <canvas id="dial" width="1000" height="620"></canvas>
+  <div id="gearNum"></div><b id="speed">0</b><small>км/ч</small>
+ </div>
+ <div class="drivepad right">
+  <button data-key="brake"><div class="pedal"></div>Тормоз</button>
+  <button data-key="gas"><div class="pedal"></div>Газ</button>
+ </div>
+ <button id="handbrake" data-key="hand" aria-label="Ручник"><svg><use href="#hand"/></svg>Ручник</button>
+ <div id="shifts" hidden><button data-gear="-1" aria-label="Понизить передачу">−</button><button data-gear="1" aria-label="Повысить передачу">+</button></div>
+</section>
+<div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true"></section></div>
+<div id="loading"><div class="brand">VOLT<em>GP</em></div><div class="loader"></div></div>
+<script src="three.min.js"></script><script src="race.js?v=17"></script><script src="art.js?v=17"></script><script src="car.js?v=17"></script><script src="world.js?v=17"></script><script src="fallback.js?v=17"></script><script src="effects.js?v=17"></script><script src="peerjs.min.js?v=4"></script><script src="lobby.js?v=17"></script><script src="cockpit.js?v=17"></script><script src="workshop.js?v=17"></script><script src="coast.js?v=17"></script><script src="coast-view.js?v=17"></script><script src="coast-lite.js?v=17"></script><script src="platform.js?v=17"></script><script src="game.js?v=17"></script>
+</body></html>

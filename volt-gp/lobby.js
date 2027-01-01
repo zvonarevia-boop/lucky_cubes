@@ -11,7 +11,7 @@ function publicStyle(p={}){
  for(const k of ['paint','trim'])if(typeof p[k]==='string'&&/^#[a-f0-9]{6}$/i.test(p[k]))out[k]=p[k];
  return out
 }
-const invitation=()=>/^#duel=([0-9a-f]{32})$/.exec(location.hash)?.[1];
+const invitation=()=>/^#(?:duel|drive)=([0-9a-f]{32})$/.exec(location.hash)?.[1];
 function clearLink(){if(invitation())history.replaceState(null,'',location.pathname+location.search)}
 function setStatus(msg){if($('connection'))$('connection').textContent=msg}
 function send(m){room?.channel?.send(m)}
@@ -71,12 +71,14 @@ function connectDuel(code,host,pilot){
    if(m.k==='hello'&&!q.remote){
      const x=m.pilot;
      if(!x||!selectable.includes(x.id))return;
+     if(!!x.free!==!!q.pilot.free){disconnected(q,'Разные режимы игры. Обновите страницу и откройте ссылку заново.');return}
+     if(!host&&x.free)q.pilot.stop=Number.isInteger(x.stop)&&x.stop>=0&&x.stop<6?x.stop:0;
      q.remote={name:cleanName(x.name)||'Пилот',id:x.id,style:publicStyle(x.style||{})};
      if(!host){
        if(!Number.isInteger(x.track)||!circuits[x.track]||![2,3,4,5].includes(x.laps))return;
        q.pilot.track=x.track;q.pilot.laps=x.laps
      }
-     if(!q.pilot.track){
+     if(!q.pilot.free&&!q.pilot.track){
        if(!host&&q.pilot.id!==8){q.pilot.id=8;q.pilot.style=publicStyle(partsFor(8))}
        if(host&&q.remote.id!==8){q.remote.id=8;q.remote.style=publicStyle(m.starter||{})}
      }
@@ -96,6 +98,7 @@ function connectDuel(code,host,pilot){
      const skew=q.rtt<Infinity?q.offset:-(m.offset||0);
      const at=m.at-skew;beginDuel(q,Math.abs(at-Date.now())<6000?at:Date.now()+3500);return
    }
+   if(q.pilot.free){receiveTrip(q,m);return}
    if(!q.racing||!race?.online||m.k!=='pose'||!Array.isArray(m.p)||!m.p.every(Number.isFinite)||m.p.length!==9)return;
    const [seq,s,x,v,a,finish,brake,lights,fogs]=m.p;
    if(seq<=q.lastSeq)return;
@@ -114,7 +117,7 @@ function connectDuel(code,host,pilot){
  q.timer=setInterval(()=>{
    if(!active())return;
    if(!q.channel){if(!host&&Date.now()>=q.localAt)q.bus?.postMessage({from:q.session,open:true});return}
-   if(Date.now()-q.seen>20000){disconnected(q,'Соединение потеряно');return}
+   if(Date.now()-q.seen>(state==='waiting'&&q.pilot.free?60000:20000)){disconnected(q,'Соединение потеряно');return}
    ping();if(!q.remote)send({k:'hello',pilot:q.pilot})
  },1600);
  if(typeof BroadcastChannel!=='undefined'){
@@ -177,31 +180,32 @@ function connectDuel(code,host,pilot){
  }
  if(host)$('inviteBox').hidden=false;dial()
 }
-function duelScreen(code=invitation()){
+function duelScreen(code=invitation(),free=!!code&&location.hash.startsWith('#drive='),stop=0,car=profile.car){
  if(state!=='menu')return;
  const host=!code,link=code||token();
- let id=host&&!profile.track?8:profile.car,manual=profile.manual;
- const html='<p>'+(host?circuits[profile.track].name+' · '+lapLabel(profile.laps)+' · 1 на 1':'Друг приглашает вас на гонку. На первом этапе у всех Rosso 19. Для других этапов выберите болид.')+'</p>'+
- '<div class="form"><label>Ваш ник<input id="nickname" autocomplete="off" maxlength="16" placeholder="Пилот" /></label><label>Машина<select id="duelCar">'+(host&&!profile.track?[8]:availableCars()).map(i=>'<option value="'+i+'">'+cars[i][0]+'</option>').join('')+'</select></label><label>Коробка передач<select id="duelShift"><option>Автомат</option><option>Ручная</option></select></label></div>'+
+ let id=free?car:host&&!profile.track?8:profile.car,manual=profile.manual;
+ const html='<p>'+(free?(host?'Порто-Венто · '+portStops[stop][0]+' · свободная езда вдвоём':'Друг приглашает вас в Порто-Венто. Выберите болид для свободной езды.'):host?circuits[profile.track].name+' · '+lapLabel(profile.laps)+' · 1 на 1':'Друг приглашает вас на гонку. На первом этапе у всех Rosso 19. Для других этапов выберите болид.')+'</p>'+
+ '<div class="form"><label>Ваш ник<input id="nickname" autocomplete="off" maxlength="16" placeholder="Пилот" /></label><label>Машина<select id="duelCar">'+(!free&&host&&!profile.track?[8]:availableCars()).map(i=>'<option value="'+i+'">'+cars[i][0]+'</option>').join('')+'</select></label><label>Коробка передач<select id="duelShift"><option>Автомат</option><option>Ручная</option></select></label></div>'+
  '<div id="inviteBox" hidden><div class="invite"><input id="url" readonly aria-label="Ссылка на лобби"/><button id="copy">Копировать</button></div></div><div id="pair"></div><p id="connection">Соединение через WebRTC. Не закрывайте вкладку. Делитесь ссылкой только с другом.</p><button class="secondary" id="retry" hidden>Повторить подключение</button>';
  openDialog('duel',host?'Лобби':'Приглашение',html,[[host?'Создать лобби':'Войти в лобби',enter],['Назад',()=>{shutdown();clearLink();closeDialog()}]]);
  const btn=$('dialog').querySelector('.primary');btn.id='joinBtn';
  $('nickname').value=profile.nick||'';$('duelCar').value=id;$('duelShift').selectedIndex=Number(manual);
- $('url').value=location.origin+location.pathname+'#duel='+link;
+ const mode=free?'drive':'duel';
+ $('url').value=typeof platformInvite==='function'?platformInvite(mode,link):location.origin+location.pathname+'#'+mode+'='+link;
  $('copy').onclick=async()=>{
    try{await navigator.clipboard.writeText($('url').value);$('copy').textContent='Готово ✓'}
    catch{$('url').focus();$('url').select();setStatus('Скопируйте выделенную ссылку и отправьте другу.')}
  };
- $('retry').onclick=()=>{shutdown();duelScreen(code)};
+ $('retry').onclick=()=>{shutdown();duelScreen(code,free,stop,id)};
  function enter(){
    if(room)return;
    audioInit();setPilotName($('nickname').value);
    const name=profile.nick||(host?'Пилот 1':'Пилот 2');
    id=+$('duelCar').value;manual=!!$('duelShift').selectedIndex;
-   if(host&&blocked(profile.track,id)){setStatus(blocked(profile.track,id));return}
+   if(!free&&host&&blocked(profile.track,id)){setStatus(blocked(profile.track,id));return}
    $('dialog').querySelector('.form').hidden=true;btn.hidden=true;
    setStatus('Подключение…');
-   connectDuel(link,host,{name,id,style:publicStyle(partsFor(id)),manual,track:profile.track,laps:profile.laps})
+   connectDuel(link,host,{name,id,free,stop,style:publicStyle(partsFor(id)),manual,track:profile.track,laps:profile.laps})
  }
 }
 function showPair(){
@@ -212,9 +216,9 @@ function showPair(){
    const el=document.createElement('div');el.className='rank';el.textContent=p.name+(me?' · вы':'');
    let v=document.createElement('b');v.textContent=cars[p.id][0];el.append(v);$('pair').append(el)
  }
- setStatus(circuits[q.pilot.track].name+' · '+lapLabel(q.pilot.laps)+' · '+(q.channel.local?'Локально':'WebRTC')+' · '+(q.host?(q.ready?'Соперник готов':'Ждём готовности друга'):(q.ready?'Ждём старта':'Соединение установлено')));
+ setStatus((q.pilot.free?'Свободная езда · '+portStops[q.pilot.stop][0]:circuits[q.pilot.track].name+' · '+lapLabel(q.pilot.laps))+' · '+(q.channel.local?'Локально':'WebRTC')+' · '+(q.host?(q.ready?'Соперник готов':'Ждём готовности друга'):(q.ready?'Ждём старта':'Соединение установлено')));
  const first=!q.pilot.track;
- const lock=blocked(q.pilot.track,q.pilot.id)||(first&&q.remote.id!==8?'На первом этапе оба пилота должны выбрать Rosso 19':'');
+ const lock=q.pilot.free?false:blocked(q.pilot.track,q.pilot.id)||(first&&q.remote.id!==8?'На первом этапе оба пилота должны выбрать Rosso 19':'');
  if(lock){setStatus(circuits[q.pilot.track].name+' · '+lock);b.hidden=true;return}
  b.hidden=false;b.disabled=q.host?!q.ready:q.ready;
  b.textContent=q.host?'Общий старт':q.ready?'Готов ✓':'Готов к старту';
@@ -224,19 +228,24 @@ function showPair(){
  }
 }
 function warmup(q){
- if(blocked(q.pilot.track,q.pilot.id)||(!q.pilot.track&&q.remote.id!==8))return;
+ if(!q.pilot.free&&(blocked(q.pilot.track,q.pilot.id)||(!q.pilot.track&&q.remote.id!==8)))return;
  q.racing=true;clearLink();
- launch(new Race(q.pilot.track,q.pilot.id,q.pilot.manual,q.pilot.laps,q.remote,q.host),true);
+ launch(q.pilot.free?new Cruise(q.pilot.id,q.pilot.manual,q.remote,q.host,q.pilot.stop):new Race(q.pilot.track,q.pilot.id,q.pilot.manual,q.pilot.laps,q.remote,q.host),true);
  $('signal').textContent='';$('hint').textContent='Готовим общий старт…';
 }
 function beginDuel(q,at){q.start=at;count=3;state='race';clock=0;updateHud()}
 function broadcastPose(force=false){
  if(!room?.racing||(!force&&Date.now()-(room.sent||0)<55))return;
  room.sent=Date.now();
+ if(race.free){
+   const r=race;
+   send({k:'trip',p:[++room.seq,r.px,r.pz,r.head,r.v,r.ax,r.az,r.slip,r.steer,+r.boosting,+(!!held.brake||r.hand),+r.lights,+r.fogs]});return
+ }
  const scale=1-clamp(race.tr.curve(race.s)*race.x,-.32,.32);
  send({k:'pose',time:race.time,forward:race.v*Math.cos(race.angle+race.slip)/scale,sideways:race.dx,boost:!!race.boosting,p:[++room.seq,race.s,race.x,race.v,race.angle,race.finish||0,+(!!held.brake||race.hand),+race.lights,+race.fogs]})
 }
 function smoothRemote(dt){
+ if(race.free){followTrip(race,dt);return}
  const o=race.bots[0];
  if(o.finish||o.dnf||!o.stamp)return;
  if(o.push&&o.remoteTime<o.push.at&&race.time-o.push.at<.33){

@@ -425,3 +425,53 @@ background:linear-gradient(#c6e5ff0b 1px,transparent 1px) center/22px 22px,linea
 #dialog .unitNote{margin-top:.6em}
 #dialog:has(#audition) h2{font-size:min(6.6vw,3.8vh,38px)}
 @media(max-aspect-ratio:1/1),(max-height:570px){.finishes{grid-template-columns:repeat(2,1fr)}#partsList .finishes button{display:grid;grid-template-columns:1.36em 1fr auto;align-items:center}}
+/* Coastal free drive */
+#roam svg{color:#61eff4}
+header nav{gap:clamp(.65em,1.3vw,2em)}
+#tourHud{position:absolute;display:flex;align-items:center;gap:.88em;top:calc(3.2vh + env(safe-area-inset-top));left:3vw;padding:.54em 1.15em .54em .54em;border-radius:12px;background:#071120e6;border:1px solid #ffffff22}
+#atlasBtn{padding:.69em;background:#d6fbff;color:#0d3140;border-radius:9px;min-height:3.1em;font-weight:800}
+#district{font:1.04em var(--font);display:block}
+#driftScore{color:#8eddeb;display:block;margin-top:.25em;font-weight:600}
+#driftScore.chain{color:#ffdd7a}
+#hud.freeTour .topleft{display:none}
+#hud.freeTour #map{cursor:zoom-in;pointer-events:auto}
+#hud.freeTour #accessories{top:calc(5vh + 4.4em + env(safe-area-inset-top))}
+#hud.freeTour #hint{top:4.7vh}
+#dialog:has(#atlas){width:min(97vw,960px);background:linear-gradient(133deg,#182637,#0d1320 73%);padding:clamp(16px,2.9vh,32px)}
+#dialog:has(#atlas) h2{font-size:clamp(25px,4.2vh,46px);margin-bottom:.55em}
+.portGrid{display:grid;grid-template-columns:1.55fr 1fr;gap:1.32em;align-items:center}
+#atlas{width:100%;display:block;border:1px solid #ffffff40;border-radius:14px;cursor:crosshair}
+#portIntro{color:#bdcfe1;line-height:1.42;margin:0 0 .99em}
+#stops{display:grid;gap:.39em}
+#stops button,.mapActions button{background:#ffffff09;justify-content:flex-start;border-radius:.54em;border:1px solid #ffffff19;font-size:.95em;font-weight:660;min-height:2.58em;padding:0 .7em}
+#stops i{font:normal .84em var(--font);border-radius:50%;background:#0b1528;width:1.7em;height:1.7em;line-height:1.7em;color:#bbf6fc}
+#stops button:hover,.mapActions button:hover{border-color:#a6e2fc}
+#stops [aria-pressed=true]{color:#ffde86;background:#e8bc5c14;border-color:#ffcf6a88}
+#stops [aria-pressed=true] i{color:#152030;background:#ffca54}
+.carPick,.mapActions{margin-top:1.12em;display:flex;gap:.62em;align-items:center;justify-content:space-between}
+.carPick select{font:600 1em Onest,sans-serif;background:#1f2c42;color:white;padding:.53em .8em;border:1px solid #ffffff2a;border-radius:8px;flex:1}
+#dialog:has(#atlas)>.primary,#dialog:has(#atlas)>.secondary{display:inline-flex;width:32%;margin:1em 1.3% 0 0;vertical-align:middle}
+#dialog:has(#clearPin)>.primary,#dialog:has(#clearPin)>.secondary{width:48%}
+#dialog:has(#atlas)>.secondary:last-child{margin-right:0}
+@media(min-aspect-ratio:1/1) and (max-width:1220px){header nav svg{display:none}header nav{gap:1.28vw}}
+@media(min-aspect-ratio:1/1) and (max-width:875px){header nav button{font-size:1.42vw}header nav{gap:1.2vw}#pilotName{max-width:4.9em}}
+@media(max-aspect-ratio:1/1),(max-height:590px){
+ #hud.freeTour #hint{top:23vh}#tourHud{font-size:.77em}#atlasBtn{padding:.53em}
+ #stops{grid-template-columns:1fr 1fr}#stops button{font-size:.86em;padding:.2em .37em;gap:.36em}#stops i{flex-shrink:0}
+ #dialog:has(#atlas){font-size:min(3.14vw,15px)}
+ #dialog:has(#atlas)>.primary,#dialog:has(#atlas)>.secondary{font-size:1em}
+}
+@media(max-aspect-ratio:1/1){
+ header nav{gap:.4vw}header nav button{font-size:min(2.94vw,14px)}
+ .portGrid{grid-template-columns:1fr;gap:.71em}#atlas{max-height:37vh;width:auto;max-width:100%;margin:auto}
+ #portIntro{margin-bottom:.6em}.carPick,.mapActions{margin-top:.64em}
+ #hud.freeTour #accessories{top:calc(5vh + 3.8em + env(safe-area-inset-top))}
+}
+@media(orientation:landscape) and (max-height:590px){
+ #dialog:has(#atlas){font-size:clamp(11px,3.55vh,15px);width:min(97vw,181vh)}
+ #dialog:has(#atlas) h2{font-size:5.5vh}
+ .portGrid{grid-template-columns:1fr 1.22fr;gap:.9em}#atlas{width:100%;max-width:75vh}
+ #hud.freeTour #hint{top:3.6vh;font-size:1.46vw}
+ #tourHud{font-size:2.43vh}
+ #hud.freeTour #accessories{top:20vh}
+}

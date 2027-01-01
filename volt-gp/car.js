@@ -69,6 +69,7 @@ const trimLight=p=>glowColors[p.hue]||glowColors[0];
 const visualKey=(id,p={})=>[id,p.paint,p.trim,p.letter,p.imageId,p.rims,p.led,p.hue,p.halos,p.tips,p.wing,p.finish,p.splitter,p.skirts,p.diffuser,p.tailbar,p.whitewall,p.tyres].join('|');
 // One metre per world unit. All rigid parts sharing a finish are batched.
 function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
+  const precision=!lod&&density>=8;
   const personal=!!(tune.image||tune.letter);
   const T=THREE, car=new T.Group(), wheels=[], tau=Math.PI*2;
   const kind=cars[id]?.[8]||'',word=cars[id]?.[9]||'VOLT',retro=kind==='classic',hyper=kind==='hyper',old=kind==='lotus';
@@ -78,6 +79,9 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
     if(lod)return mat(color,.28,.22);
     const m=new T.MeshPhysicalMaterial({color,metalness:kind==='silver'?.68:.33,
       roughness:factor,clearcoat:retro?.71:.95,clearcoatRoughness:.113,envMapIntensity:1.08});
+    m.userData.coated=true;
+    m.sheen=.028;m.sheenColor.set(0xe4efff);m.sheenRoughness=.36;
+    m.clearcoatRoughness=.079;
     return m
   };
   const body=coat(paint,old?.24:.205), trim=coat(accent,.235),
@@ -145,23 +149,23 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
     add(new T.BoxGeometry(w,h,d).rotateX(rx).rotateY(ry).rotateZ(rz),m,x,y,z);
   }
   function egg(m,x,y,z,w,h,d){
-    add(new T.SphereGeometry(1,lod?10:Math.max(w,h,d)>.095?40:18,lod?6:Math.max(w,h,d)>.095?24:11).scale(w,h,d),m,x,y,z);
+    add(new T.SphereGeometry(1,lod?10:Math.max(w,h,d)>.095?(precision?64:40):18,lod?6:Math.max(w,h,d)>.095?(precision?36:24):11).scale(w,h,d),m,x,y,z);
   }
   function rod(m,a,b,r,r2=r){
     let u=V(...a),v=V(...b),dir=v.clone().sub(u);
-    const g=new T.CylinderGeometry(r2,r,dir.length(),lod?6:14);
+    const g=new T.CylinderGeometry(r2,r,dir.length(),lod?6:precision?24:14);
     g.applyQuaternion(new T.Quaternion().setFromUnitVectors(V(0,1,0),dir.normalize()));
     add(g,m,...u.lerp(v,.5).toArray());
   }
   // Bodywork lofts, each station = [longitudinal position, half-width, floor, crest, x offset].
   const lofts=[];
   function shell(m,stations,power=.7){
-    const count=lod?24:88, pos=[],idx=[],f=a=>Math.sign(a)*Math.abs(a)**power;
+    const count=lod?24:precision?144:88, pos=[],idx=[],f=a=>Math.sign(a)*Math.abs(a)**power;
     if(!lod&&stations.length>=4){
       const samples=[];
       for(let i=0;i<stations.length-1;i++){
         const a=stations[Math.max(0,i-1)],b=stations[i],c=stations[i+1],d=stations[Math.min(i+2,stations.length-1)];
-        for(const t of [0,.25,.5,.75])samples.push(b.map((v,k)=>{
+        for(const t of (precision?[0,.125,.25,.375,.5,.625,.75,.875]:[0,.25,.5,.75]))samples.push(b.map((v,k)=>{
           const u=c[k],p=(u-a[k])*.5,q=(d[k]-v)*.5;
           return k===0?mix(v,u,t):mix(v,u,t*t*(3-2*t))+t*(1-t)*((1-t)*p-t*q)
         }))
@@ -186,7 +190,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
   const spec = variant % 3;
   // Artwork is packed by chassis. The wheels and body share one atlas, even
   // when the car has more than twenty separate sponsor placements.
-  const team={
+  const team=globalThis.portEdition?['VOLT GP','VENTO','GRIP','RACE LAB','VECTOR','ALTO','ENERGIA','V-TECH','PORTO','MOTION','TRACK','01','VENTO CORSE']:{
     spark:['Julius Bär','Qualcomm','MICHELIN','ABB','Allianz','DHL','BOSS','Enel','SPARK','HUGO BOSS','ABB','Qualcomm'],
     gravity:['ABB','Saudia','MICHELIN','ABB','SPARK','Saudia','ABB','SPARK','ABB FORMULA E'],
     env:['Envision','Envision','HANKOOK','ABB FORMULA E','HANKOOK','paloalto','NewScientist','R A C E   A G A I N S T   C L I M A T E   C H A N G E','NET ZERO TECH PARTNER','FIA'],
@@ -202,7 +206,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
   // and twenty sponsor fields in one atlas to minimise material changes.
   const canvas=document.createElement('canvas'),s=lod?1:density,H=personal?456:384;
   // Small marks in unreadable areas are original, team-specific designs.
-  const badges={
+  const badges=globalThis.portEdition?['VOLT GP','PORTO','RACING','V-17']:{
     classic:['Corsa Milano','Scuderia 19','OFFICINA','Italia'],
     lotus:['Team Lotus','FORD','GOLD LEAF','CHAPMAN'],
     spark:['E-TECH','RACING POWER','eMotion','SPARK RACING'],
@@ -371,7 +375,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
       add(new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),lod?32:112).rotateZ(-Math.PI/2),tyre);
       const edge=side*(w+.002);
       function rim(m,r,d,at=edge){
-        add(new T.TorusGeometry(r,d,lod?3:6,lod?24:88).rotateY(Math.PI/2),m,at,0,0);
+        add(new T.TorusGeometry(r,d,lod?3:6,lod?24:precision?144:88).rotateY(Math.PI/2),m,at,0,0);
       }
       rim(rings,.293,tune.rims?.016:kind?.009:.007);
       if(tune.whitewall)rim(white,.265,.022,edge+side*.014);
