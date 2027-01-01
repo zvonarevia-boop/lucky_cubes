@@ -70,7 +70,7 @@ class LiteView {
  constructor(el){this.el=el;this.c=el.getContext('2d',{alpha:false,desynchronized:true});this.scenery=new Map();this.quality=1;this.sprites={};this.road=asphalt();this.catalog=new Map();
    const mip=canvas(1024,1024);mip.drawImage(this.road,0,0,1024,1024);this.mip=mip.canvas;
    if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined')try{
-     const worker=this.worker=new Worker('paint-worker.js?v=11');
+     const worker=this.worker=new Worker('paint-worker.js?v=12');
      worker.onerror=()=>{worker.terminate();this.busy=this.worker=null;if(this.preview)this.menu(this.preview.angle,true)};
      worker.onmessage=({data:{key,bitmap}})=>{
        this.busy=null;
@@ -107,9 +107,10 @@ class LiteView {
    if(i!==this.index){this.tr=circuits[i];this.index=i;
      const ready=this.scenery.get(i);
      if(ready){Object.assign(this,ready);this.id=id;return}
-     const sky=canvas(3072,416),tree=canvas(144,216);
-     sky.drawImage(panorama(i),0,0,6144,832,0,0,3072,416);this.sky=sky.canvas;
-     tree.drawImage(nature(this.tr.biome),0,0,144,216);this.tree=tree.canvas;
+     const small=globalThis.navigator?.deviceMemory<=4;
+     this.sky=panorama(i,false,small?4096:8192);
+     this.tree=treePortrait(this.tr,0);
+     this.secondTree=treePortrait(this.tr,1);
      this.ad=branding();
      this.blocks=standSites(this.tr).map(s=>{
        const side=s<110?-1:1,mid=this.tr.at(s,side*22),rows=Array.from({length:9},()=>[]);
@@ -119,9 +120,13 @@ class LiteView {
        }
        return {mid,side,rows}
      });
-     const pack={sky:this.sky,tree:this.tree,ad:this.ad,blocks:this.blocks};
-     this.scenery.set(i,pack);if(this.scenery.size>3)this.scenery.delete(this.scenery.keys().next().value);
-     if(typeof createImageBitmap==='function')for(const k of ['sky','tree','ad']){
+     const pack={sky:this.sky,tree:this.tree,secondTree:this.secondTree,ad:this.ad,blocks:this.blocks};
+     this.scenery.set(i,pack);if(this.scenery.size>(small?1:2)){
+       const oldest=this.scenery.keys().next().value;
+       for(const key of ['sky','tree','secondTree','ad'])this.scenery.get(oldest)[key].close?.();
+       this.scenery.delete(oldest)
+     }
+     if(typeof createImageBitmap==='function')for(const k of ['sky','tree','secondTree','ad']){
        const original=this[k];
        createImageBitmap(original).then(pic=>{if(this[k]===original)this[k]=pic;if(this.scenery.has(i))pack[k]=pic;else pic.close()}).catch(()=>{})
      }
@@ -134,16 +139,17 @@ class LiteView {
   if(this.el.width!==this.w||this.el.height!==this.h){this.el.width=this.w;this.el.height=this.h;this.paintKey=''}
  }
  grid(r){
-   this.preview=null;this.paintKey='';this.garage=null;this.backKey='';this.quality=1;this.size(true);this.lastS=null;
+   this.preview=null;this.paintKey='';this.paddock=null;this.backKey='';this.quality=1;this.size(true);this.lastS=null;
    for(const i of [this.id,...r.bots.map(o=>o.id)])if(!this.sprites[i]||(i===this.id&&this.sprites[i].width<1400)){this.sprites[i]=carSprite(i,0,false,i===this.id?1400:288);this.upload(this.sprites,i)}
  }
  backdrop(theta,hi){
    const {w,h,c,sky}=this;
    const unit=Math.max(w/1970,h/1140);
-   const area=w/(unit*2),src=wrap(1550-theta*489-area/2,sky.width),sy=hi/(unit*2);
-   const chunk=Math.min(area,sky.width-src),dw=Math.ceil(chunk*unit*2);
-   c.drawImage(sky,src,416-sy,chunk,sy,0,0,dw,hi+1);
-   if(dw<w)c.drawImage(sky,0,416-sy,area-chunk,sy,dw,0,w-dw,hi+1)
+   const zoom=sky.width/3072,area=w*zoom/(unit*2),horizon=sky.height*832/1024;
+   const src=wrap(1550*zoom-theta*sky.width/tau-area/2,sky.width),sy=hi*zoom/(unit*2);
+   const chunk=Math.min(area,sky.width-src),dw=Math.ceil(chunk*unit*2/zoom);
+   c.drawImage(sky,src,horizon-sy,chunk,sy,0,0,dw,hi+1);
+   if(dw<w)c.drawImage(sky,0,horizon-sy,area-chunk,sy,dw,0,w-dw,hi+1)
  }
  menu(angle=0,force=false){
    this.size();let {w,h,c}=this;
@@ -163,13 +169,20 @@ class LiteView {
    // The environment is invariant under turntable rotation.
    if(this.backKey!==this.index+'/'+w+'/'+h){
    this.backKey=this.index+'/'+w+'/'+h;
-   const c=canvas(w,h);this.garage=c.canvas;this.uploadPending=true;
+   const c=canvas(w,h);this.paddock=c.canvas;this.uploadPending=true;
    const ctx=this.c;this.c=c;
    this.backdrop(-1,hh);this.c=ctx;
    c.fillStyle=this.tr.green;c.fillRect(0,hh,w,h);
-   for(let i=-1;i<30;i++){
-     let y=h*(.12+Math.sin(i*37)*.046);
-     c.drawImage(this.tree,i*w/24,hh-y,y*.65,y)
+   const rand=randomSource(this.tr.id+324);
+   for(let row=0;row<2;row++){
+     for(let i=-1;i<27;i++){
+       const y=h*(.086+rand()*.097+row*.046),x=(i+rand()*.62)*w/23;
+       c.drawImage(i%2?this.tree:this.secondTree,x-y*.33,hh-y,y*(.66+rand()*.14),y)
+     }
+     if(!row){
+       c.fillStyle=grad(c,0,hh-h*.22,0,hh,this.tr.haze+'00',this.tr.haze+'83');
+       c.fillRect(0,hh-h*.22,w,h*.22)
+     }
    }
    for(let i=-1;i<6;i++)c.drawImage(this.ad,i*h*.57,hh-h*.055,h*.57,h*.072);
    c.drawImage(this.road,0,hh+h*.025,w,h*.85);
@@ -177,8 +190,8 @@ class LiteView {
    for(let i=0;i<15;i++)polygon(c,[w*i/15,hh+h*.023,w*(i+1)/15,hh+h*.023,w*(i+1)/15,hh+h*(.15-.12*(i+1)/15),w*i/15,hh+h*(.15-.12*i/15)],i%2?'#ee3040':'#fafafa');
    c.fillStyle=grad(c,0,hh,0,h,'#10151d22','#ffffff1a','#05081274');c.fillRect(0,hh,w,h);
    }
-   if(this.uploadPending){this.uploadPending=false;this.upload(this,'garage')}
-   c.drawImage(this.garage,0,0);
+   if(this.uploadPending){this.uploadPending=false;this.upload(this,'paddock')}
+   c.drawImage(this.paddock,0,0);
    const sprite=this.poster;
    const bw=Math.min(w*(port?.91:.58),h*1.17),bh=bw*sprite.height/sprite.width,cx=port?w*.5:w*.66,cy=port?h*.56:h*.535;
    c.save();c.translate(cx,cy+bh*.31);c.rotate(-.16);c.scale(1,.16);glow(c,0,0,bw*.63,'#000000fc');glow(c,0,0,bw*.53,'#000000ff');c.restore();
@@ -186,6 +199,19 @@ class LiteView {
  }
  // Same world coordinates as WebGL. Only visible rows and local precipitation
  // are projected on devices without a GPU context.
+ drawRival(c,o,p){
+   const b=p[2]*2.33,slip=o.remote?0:(o.drift||0);
+   c.save();c.translate(p[0],p[1]);
+   c.fillStyle='#111827a0';c.beginPath();c.ellipse(0,b*.03,b*.55,b*.11,0,0,tau);c.fill();
+   c.transform(1,0,-slip*.78,1,0,0);
+   c.drawImage(this.sprites[o.id],-b*.5,-b*.56,b,b*.64);
+   if(o.brake)glow(c,0,-b*.123,b*.092,'#ff2a17dd');
+   if(Math.abs(slip)>.075){
+     c.globalAlpha=clamp(Math.abs(slip)*2.1,0,.62);
+     for(const side of [-1,1])glow(c,(side*.38-slip*.46)*b,-b*.044,b*.23,'#d7e3edaf')
+   }
+   c.restore()
+ }
  drawStand(c,a,point,farZ,t){
    const {w,h,tr}=this;
    for(const block of this.blocks.slice().sort((i,j)=>(j.mid.x-i.mid.x)*a.rz-(j.mid.z-i.mid.z)*a.rx)){
@@ -372,8 +398,12 @@ class LiteView {
    for(const [i,x,y,t,u,v,g,s] of rows){
      for(let d of [-1,1]){
        if(i%3===0&&!(d===-1&&wrap(s+70,tr.L)<204)&&!(d===1&&Math.abs(wrap(s,tr.L)-tr.L*.52-18)<45)){
-         const size=10+Math.sin(i*17)*3,tx=x+16*t*d-4*t;
-         if(tx<w&&tx+7*t>0)c.drawImage(this.tree,tx,y-size*t,7*t,size*t)
+         const n=Math.floor(wrap(s,tr.L)/9),h0=12+Math.sin(n*17+d*3)*3;
+         const pt=project(s,d*(17.7+Math.sin(n*23)*1.5),0);
+         if(pt){
+           const size=h0*pt[2],tx=pt[0]-size*.36;
+           if(tx<w&&tx+size*.72>0)c.drawImage(n%2?this.tree:this.secondTree,tx,pt[1]-size,size*.72,size)
+         }
        }
        const b=x+11.8*t*d,e=u+11.8*g*d;
        polygon(c,[b,y,b,y-t,e,v-g,e,v],'#596376');
@@ -384,17 +414,14 @@ class LiteView {
      if(i%100===20)c.drawImage(this.ad,x-12*t,y-8*t,24*t,3*t);
      for(const o of bots)if(o.d>=5&&o.d>=s-r.s+back&&o.d<s-r.s+back+3){
        if(o.d>farZ)continue;const p=project(r.s+o.d-back,o.x,0);if(!p)continue;
-       const img=this.sprites[o.id],b=p[2]*2.33;
-       c.fillStyle='#111827a0';c.beginPath();c.ellipse(p[0],p[1]+b*.03,b*.55,b*.11,0,0,tau);c.fill();
-       c.drawImage(img,p[0]-b/2,p[1]-b*.56,b,b*.64)
+       this.drawRival(c,o,p)
      }
    }
    // The front of a passing car stays in shot after its centre passes
    // the camera. Draw near rivals independently of the visible road rows.
    for(const o of bots)if(o.d<5){
      const p=project(o.s,o.x,0);if(!p)continue;
-     const b=p[2]*2.33;
-     c.drawImage(this.sprites[o.id],p[0]-b*.5,p[1]-b*.56,b,b*.64)
+     this.drawRival(c,o,p)
    }
    if(tr.fog>.008){
      if(tr.id===3||tr.id===4||tr.id===7)for(let j=0;j<14;j++){

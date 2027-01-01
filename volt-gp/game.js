@@ -5,47 +5,37 @@ function fmt(s){let ms=Math.floor(s*1000);return String(Math.floor(ms/60000)).pa
 const defaults={gas:'KeyW',brake:'KeyS',left:'KeyA',right:'KeyD',hand:'Space',down:'KeyQ',up:'KeyE',lights:'KeyL',fogs:'KeyF',reset:'KeyR',cam:'KeyC',wiper:'KeyV',pause:'Escape'};
 const labels={gas:'Газ',brake:'Тормоз',left:'Налево',right:'Направо',hand:'Ручник',down:'Передача −',up:'Передача +',lights:'Фары',fogs:'Туманки',reset:'На трассу',cam:'Камера',wiper:'Дворники',pause:'Пауза'};
 const limits=[0,24,30,40,45,60,75,90,100,120,144,165,240];
-const profile={fps:0,track:0,car:8,credits:0,own:[8],records:[],manual:false,audio:true,high:false,laps:2,keys:{...defaults},nick:''};
+const profile={fps:0,track:0,car:8,credits:0,own:[],fresh12:true,records:[],manual:false,audio:true,high:false,laps:2,keys:{...defaults},nick:''};
 const resumeKey='voltgp.solo.v3';
+// The free starting car is always available, never recorded as a purchase.
+const availableCars=()=>[8,...profile.own];
 let resumeData=null;
 try{
  const old=JSON.parse(localStorage.getItem(key));
  if(old){
    Object.assign(profile,old);
-   // Removing the retired IDs from the saved list makes the refund one-shot.
-   // In the first release IDs 0 and 1 were free starter cars.
-   const owned=new Set(old.own||[]);
-   const tradeIn=[old.grid3?1250:0,old.grid3?1500:0,1000,2200,3600,5400];
-   for(const id of owned)if(Number.isInteger(id)&&id>=0&&id<tradeIn.length)profile.credits+=tradeIn[id];
-   profile.own=[8,...[...owned].filter(id=>id!==8&&selectable.includes(id))];
-   if(!profile.own.includes(profile.car))profile.car=8;
    if(!limits.includes(profile.fps))profile.fps=0
  }
- resumeData=JSON.parse(localStorage.getItem(resumeKey));
- if(resumeData&&circuits[resumeData.track]&&Array.isArray(resumeData.bots)){
-   const d=resumeData;
-   const retired=d.id<8||d.bots.some(b=>b.id<8);
-   if(Number.isInteger(d.id)&&d.id>=0&&d.id<8){
-     d.id=profile.car;d.top=cars[d.id][4]/3.6;
-     d.v=Math.min(d.v,d.top);d.gear=Math.max(d.gear,ratios.findIndex(n=>n*d.top>=d.v))
-   }
-   const used=new Set([d.id,...d.bots.map(b=>b.id).filter(i=>selectable.includes(i))]);
-   for(const bot of d.bots)if(!selectable.includes(bot.id)||bot.id===d.id){
-     bot.id=selectable.find(i=>!used.has(i));used.add(bot.id)
-   }
-   if(retired&&d.serial!==profile.lastPaid&&d.bots.length===7)localStorage.setItem(resumeKey,JSON.stringify(d))
+ if(!old?.fresh12){
+   // One reset per browser. Keep records, bindings, display and pilot settings.
+   Object.assign(profile,{credits:0,own:[],car:8,fresh12:true});
+   delete profile.lastPaid;
+   localStorage.removeItem(resumeKey)
+ }else{
+   profile.own=[...new Set(profile.own)].filter(i=>i!==8&&selectable.includes(i));
+   if(!availableCars().includes(profile.car))profile.car=8;
+   const d=JSON.parse(localStorage.getItem(resumeKey));
+   if(d&&circuits[d.track]&&availableCars().includes(d.id)&&Array.isArray(d.bots)&&d.bots.length===7&&d.serial!==profile.lastPaid)resumeData=d
  }
- if(resumeData&&(!circuits[resumeData.track]||!profile.own.includes(resumeData.id)||!Array.isArray(resumeData.bots)||resumeData.bots.length!==7||resumeData.serial===profile.lastPaid))resumeData=null
 }catch{}
-profile.grid3=true;
 // Only change an existing graphics preference once on upgrade. Preserve bindings.
 if(!profile.ultra){profile.renderMode='4k';profile.ultra=true}
 if(!profile.keys.wiper)profile.keys.wiper=['KeyV','KeyB','KeyN',...Array.from({length:26},(_,j)=>'Key'+String.fromCharCode(65+j))].find(code=>!Object.values(profile.keys).includes(code));
 
 const save=()=>{try{localStorage.setItem(key,JSON.stringify(profile))}catch{}};
 const lapLabel=n=>n+(n===5?' кругов':' круга');
-const shop=selectable.filter(i=>i!==8).sort((a,b)=>cars[a][7]-cars[b][7]);
-const shopCar=()=>shop.find(i=>!profile.own.includes(i))??shop[0];
+const shop=selectable.slice().sort((a,b)=>cars[a][7]-cars[b][7]);
+const shopCar=()=>shop.find(i=>i!==8&&!profile.own.includes(i))??profile.car;
 function forgetRun(){resumeData=null;try{localStorage.removeItem(resumeKey)}catch{}}
 function checkpoint(){
  if(!race||race.online||race.finished||!['race','paused'].includes(state)||race.time<.01)return;
@@ -89,7 +79,7 @@ function showMenu(t=0,id=profile.car){
  all('[data-tab]').forEach((el,i)=>el.classList.toggle('active',i===t));
  const tr=circuits[profile.track],item=$('items'),cur=$('current'),cta=$('go');
  $('balance').textContent=price(profile.credits);cta.disabled=false;cur.disabled=false;
- $('caption').textContent=['Выбор трассы','Мои болиды','Купить болид'][t];
+ $('caption').textContent=t?'Выбор болида':'Выбор трассы';
  item.replaceChildren();
  if(!t){
    $('nation').className=tr.flag;$('country').textContent=tr.country;$('name').textContent=tr.name;
@@ -107,25 +97,25 @@ function showMenu(t=0,id=profile.car){
      btn.prepend(thumbs[i]);btn.onclick=()=>{profile.track=i;save();showMenu()};item.append(btn);
    });
  }else{
-   const car=cars[id],owned=profile.own.includes(id);
-   $('carInfo').innerHTML='<div class="over line">'+(owned?'В гараже':'Магазин')+'  /  № '+car[3]+'</div><h1>'+car[0]+'</h1>'+
+   const car=cars[id],owned=id===8||profile.own.includes(id);
+   $('carInfo').innerHTML='<div class="over line">'+(id===8?'Стартовый болид':owned?'Куплен':'Магазин')+'  /  № '+car[3]+'</div><h1>'+car[0]+'</h1>'+
     [['Скорость',car[4]+' км/ч',car[4]/385],['0–100 км/ч',(29.7/car[5]).toFixed(2).replace('.',',')+' с',car[5]/16.5],['Управляемость',Math.round(car[6]*80)+'%',car[6]*.8]].map(([key,v,p])=>'<div class="spec">'+key+'<b>'+v+'</b></div><div class="meter"><div style="width:'+p*100+'%"></div></div>').join('');
-   let ids=choosePage(t===1?profile.own:shop,3,id,i=>showMenu(t,i));
+   let ids=choosePage(shop,3,id,i=>showMenu(t,i));
    ids.forEach(i=>{
      const btn=document.createElement('button'),c=cars[i],bought=profile.own.includes(i);
      btn.className='card livery'+(i===id?' active':'');btn.style.setProperty('--paint',c[1]);
-     btn.innerHTML='<strong>'+c[0]+'</strong><span>'+(bought?icon('check')+(profile.car===i?'Выбран':'В гараже'):coin+price(c[7]))+'</span>';
+     btn.innerHTML='<strong>'+c[0]+'</strong><span>'+(i===8?((profile.car===8?icon('check'):'')+'Стартовый'):bought?icon('check')+(profile.car===i?'Выбран':'Куплен'):coin+price(c[7]))+'</span>';
      btn.onclick=()=>showMenu(t,i);item.append(btn)
    });
-   cur.innerHTML=t===1?'Магазин'+icon('chev'):'В гараж'+icon('chev');
-   cur.onclick=()=>showMenu(t===1?2:1,t===1?shopCar():profile.car);
+   cur.innerHTML='К трассам'+icon('chev');
+   cur.onclick=()=>showMenu();
    if(owned){
-     cta.innerHTML='<span>'+(profile.car===id?'К гонке':'Выбрать')+'</span>'+icon('double');
-     cta.onclick=()=>{profile.car=id;save();showMenu()}
+     cta.innerHTML='<span>'+(profile.car===id?'На старт':'Выбрать')+'</span>'+icon('double');
+     cta.onclick=profile.car===id?start:()=>{profile.car=id;save();showMenu()}
    }else if(profile.credits>=car[7]){
      cta.innerHTML='<span>Купить</span>'+coin+price(car[7]);
      cta.onclick=()=>{
-       if(profile.credits<car[7]||profile.own.includes(id))return;
+       if(id===8||profile.credits<car[7]||profile.own.includes(id))return;
        profile.own.push(id);profile.car=id;profile.credits-=car[7];save();showMenu(1,id)
      }
    }else{
@@ -134,7 +124,7 @@ function showMenu(t=0,id=profile.car){
  }
  view.load(profile.track,id);view.menu()
 }
-all('[data-tab]').forEach((el,i)=>el.onclick=()=>showMenu(i,i===2?shopCar():profile.car));
+all('[data-tab]').forEach((el,i)=>el.onclick=()=>showMenu(i,i===1?shopCar():profile.car));
 all('[data-mode]').forEach((el,i)=>el.onclick=()=>setMode(!!i));
 let spinX,spinFrame=false;
 $('spin').onpointerdown=e=>{spinX=e.clientX;$('spin').setPointerCapture(e.pointerId)};
@@ -257,7 +247,7 @@ function finish(){
  if(!race.online)forgetRun();
  save();
  openDialog('finish','Финиш','<div id="table"></div><div class="rank">Время гонки <b>'+fmt(race.time)+'</b></div><div class="rank">'+(record?'Новый рекорд круга':'Лучший круг')+' <b>'+fmt(race.best)+'</b></div><div class="rank" id="prize"></div>',
-   race.online?[['В меню',leaveMenu]]:[['Ещё заезд',()=>{forgetRun();launch(new Race(i,race.id,race.manual,race.laps))}],['В магазин',()=>showMenu(2,shopCar())],['В меню',leaveMenu]]);
+   race.online?[['В меню',leaveMenu]]:[['Ещё заезд',()=>{forgetRun();launch(new Race(i,race.id,race.manual,race.laps))}],['В магазин',()=>showMenu(1,shopCar())],['В меню',leaveMenu]]);
  updateResults();
  if(!race.online&&race.bots.some(b=>!b.finish)){
    let sim=race.time;

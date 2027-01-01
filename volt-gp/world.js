@@ -130,17 +130,7 @@ function buildWorld(root,tr,index){
    box(s,0,5.3,4,.65,.6,0x19191c);
    for(let j=-2;j<3;j++)box(s-.32,j*.78,5.3,.36,.33,.1,0xc42631)
  }
- const trees=quadBatch();
- for(let i=0;i<L/(dusk?12:3.1);i++){
-   const s=r()*L,d=r()>.5?1:-1,x=d*(14+r()*31),a=tr.at(s,x),h=7+r()*12;
-   if(s<125||s>L-85||Math.abs(s-L*.52-18)<53)continue;
-   if(tr.ps.some((q,i)=>!(i%9)&&(q.x-a.x)**2+(q.z-a.z)**2<14*14))continue;
-   for(let j=0;j<2;j++){
-     let angle=(s+j*1.57),dx=Math.sin(angle)*h*.38,dz=Math.cos(angle)*h*.38;
-     trees.quad([a.x-dx,-.4,a.z-dz],[a.x+dx,-.4,a.z+dz],[a.x+dx,h,a.z+dz],[a.x-dx,h,a.z-dz],new T.Color().setScalar(.52+r()*.61))
-   }
- }
- trees.finish(solid(0xffffff,{map:texture(nature(tr.biome)),alphaTest:.42}));
+ plantForest(root,tr);
  for(let i=0;i<L;i+=48){
    const d=i%96?1:-1;
    box(i,d*12.7,5.2,.12,10.4,.12,0x4a5363);
@@ -164,6 +154,70 @@ function buildWorld(root,tr,index){
  });
  root.add(inst)
 }
+// Three geometric levels of detail. Share one vertex buffer per species,
+// variant and distance class. The forest is stationary in world space.
+function plantForest(root,tr){
+ const rng=randomSource(38091+tr.id*411),trees=[],L=tr.L;
+ const palm=tr.biome===1;
+ for(let d of [-1,1])for(let row=0;row<(palm?2:3);row++){
+   const spacing=(palm?15:7.8)+row*1.14;
+   for(let station=0;station<L;station+=spacing){
+     const s=station+rng()*spacing*.8,dist=16.5+row*11+rng()*6.2;
+     if(row<2&&(s<112||s>L-85||Math.abs(s-L*.52-18)<53))continue;
+     const a=tr.at(s,dist*d);
+     if(tr.ps.some((q,i)=>!(i%7)&&(q.x-a.x)**2+(q.z-a.z)**2<15.7**2))continue;
+     const h=(palm?9:10)+rng()*(palm?5:9)+row*1.9;
+     const rot=rng()*tau,w=h*(.84+.37*rng()),matrix=new T.Matrix4().makeRotationY(rot);
+     matrix.scale(new T.Vector3(w,h,w));matrix.setPosition(a.x,-.14,a.z);
+     trees.push({x:a.x,z:a.z,variant:rng()<.5?0:1,matrix,shade:new T.Color().setScalar(.74+.62*rng())})
+   }
+ }
+ const material=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true});
+ const batches=Array.from({length:6},(_,n)=>{
+   const lod=n>>1,{positions,colours}=treeShape(tr,lod,n%2);
+   const geo=new T.BufferGeometry();
+   const rgb=new Float32Array(colours.length),table=Array.from({length:256},(_,i)=>new T.Color().setRGB(i/255,0,0,T.SRGBColorSpace).r);
+   for(let i=0;i<rgb.length;i++)rgb[i]=table[colours[i]];
+   geo.setAttribute('position',new T.BufferAttribute(positions,3));
+   geo.setAttribute('color',new T.BufferAttribute(rgb,3));
+   const group=new T.InstancedMesh(geo,material,trees.length);
+   group.count=0;group.frustumCulled=false;group.name='Forest '+n;
+   group.instanceMatrix.setUsage(T.DynamicDrawUsage);
+   root.add(group);return group
+ });
+ const forward=new T.Vector3();
+ let px=Infinity,pz=Infinity,prev=-1,fx=0,fz=0,fov=0,rear=false;
+ root.userData.forest=(x,z,quality,camera,mirrors=false)=>{
+   const budget=quality<.72?.71:1;
+   // Cull by the horizontal field of view, leaving a margin for the canopy
+   // and the road reflection. Mirrors only need distant geometry behind us.
+   const cone=!camera||camera.view?.enabled?Math.PI:
+     Math.atan(Math.tan(camera.fov*Math.PI/360)*camera.aspect)+.14;
+   if(camera){
+     camera.getWorldDirection(forward);forward.y=0;forward.normalize()
+   }
+   if((px-x)**2+(pz-z)**2<3.6&&prev===budget&&rear===mirrors&&Math.abs(fov-cone)<.03&&
+      Math.abs(fx-forward.x)+Math.abs(fz-forward.z)<.06)return;
+   fx=forward.x;fz=forward.z;fov=cone;rear=mirrors;
+   const edge=Math.cos(cone);
+   px=x;pz=z;prev=budget;
+   const near=(37*budget)**2,mid=(83*budget)**2,far=Math.min(315,2.1/tr.fog+28)**2;
+   for(const g of batches)g.count=0;
+   for(const tree of trees){
+     const dx=tree.x-x,dz=tree.z-z,distance=dx*dx+dz*dz;
+     if(distance>far)continue;
+     const behind=fx*dx+fz*dz+12<edge*Math.sqrt(distance);
+     if(behind&&!rear)continue;
+     const g=batches[(behind?0:distance<near?4:distance<mid?2:0)+tree.variant];
+     g.setMatrixAt(g.count,tree.matrix);g.setColorAt(g.count++,tree.shade)
+   }
+   for(const g of batches){
+     g.visible=g.count>0;g.instanceMatrix.needsUpdate=true;
+     if(g.instanceColor)g.instanceColor.needsUpdate=true
+   }
+ }
+}
+
 function environment(){
  const c=canvas(1024,512);
  c.fillStyle=grad(c,0,0,0,260,'#6797c9','#c9dded','#fff7ea');c.fillRect(0,0,1024,512);
@@ -198,9 +252,10 @@ class View {
    this.el=el;this.root=new T.Scene();this.cam=new T.PerspectiveCamera(54,1,.075,1500);
    const renderer=this.renderer=new T.WebGLRenderer({canvas:el,antialias:false,powerPreference:'high-performance'});
    // One dense 8K livery for the featured car. Avoid keeping a second
-   // large atlas alive when the player opens another garage tab.
+   // large atlas alive when the player previews another car.
    const maximum=renderer.capabilities?.maxTextureSize||4096;
    const small=typeof navigator!=='undefined'&&navigator.deviceMemory<=4;
+   this.skyWidth=small?Math.min(maximum,4096):maximum;
    this.paintScale=!small&&maximum>=8192&&renderer.capabilities?.isWebGL2?8:Math.min(4,maximum/1024);
    renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
    this.root.environment=environment();
@@ -226,7 +281,7 @@ class View {
      this.root.fog=new T.FogExp2(tr.haze,tr.fog);
      this.sun.color.set(tr.sun);this.sun.intensity=2.28*tr.light;
      this.hemi.intensity=1.28*tr.light;
-     const sky=panorama(i);
+     const sky=panorama(i,false,this.skyWidth);
      let g=new T.CylinderGeometry(976,976,1024,160,1,true),uv=g.attributes.uv;
      for(let j=0;j<uv.count;j++)uv.setX(j,.742-uv.getX(j));
      this.sky=new T.Mesh(g,new T.MeshBasicMaterial({map:texture(sky),fog:false,side:T.BackSide,depthWrite:false}));
@@ -259,6 +314,7 @@ class View {
  render(){
    const c=this.cam,p=this.hero.position;
    c.updateProjectionMatrix();
+   this.world.userData.forest(c.position.x,c.position.z,this.quality,c,this.driving&&this.cameraMode==='seat');
    this.sky.position.set(c.position.x,312,c.position.z);
    for(const group of this.world.userData.stands){
      const dist=group.boundingSphere.center.distanceTo(c.position);
@@ -330,10 +386,14 @@ class View {
      let m=this.rivals[i],delta=wrap(b.s-r.s+tr.L/2,tr.L)-tr.L/2;
      m.visible=!b.finish&&!b.dnf&&delta>(inside?-180:-30)&&delta<295;
      if(!m.visible)return;
-     this.pose(m,b.s,b.x,b.remote?-b.angle:-(b.bodyTurn||0)*.012);
+     this.pose(m,b.s,b.x,b.remote?-b.angle:-(b.bodyTurn||0)*.012-(b.drift||0));
      m.userData.brake.emissiveIntensity=b.brake?5:.45;
      m.userData.lamp.emissiveIntensity=b.lights?4:0;m.userData.fogLamp.emissiveIntensity=b.fogs?4:0;
-     for(let w of m.userData.wheels)w.rotation.x=-b.s/.36
+     m.rotation.z=b.remote?0:(b.drift||0)*.1;
+     for(let w of m.userData.wheels){
+       w.rotation.order='YXZ';w.rotation.x=-b.s/.36;
+       if(w.position.z<0&&!b.remote)w.rotation.y=(b.drift||0)*.79-(b.steering||0)*.012
+     }
    });
    const speed=r.v/90,portrait=c.aspect<1,far=high||portrait;
    const dist=(far?(high?10.3:8.8):6.25)+.38*speed;

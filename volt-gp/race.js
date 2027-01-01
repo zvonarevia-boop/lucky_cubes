@@ -101,6 +101,7 @@ for(const tr of circuits){
  const xs=ps.map(p=>p.x),zs=ps.map(p=>p.z);
  tr.minX=Math.min(...xs);tr.minZ=Math.min(...zs);tr.w=Math.max(...xs)-tr.minX;tr.h=Math.max(...zs)-tr.minZ;
 }
+const shoulderDrag=.93;
 const ratios=[0,.263,.402,.53,.648,.75,.848,.935,1];
 class Race {
  constructor(track,car,manual,laps=2,remote=null,host=true) {
@@ -109,7 +110,7 @@ class Race {
    Object.assign(this,{s:0,x:remote&&!host?-2.5:2.5,v:0,dx:0,gear:1,time:0,lap:1,lapStart:0,lastLap:0,best:Infinity,place:remote?1:8,shift:0,impact:0,steer:0,finished:false,head:-this.tr.at(0).yaw,slip:0,spin:0,stuck:false,hand:false,hazard:'',lights:false,fogs:false,online:!!remote,host});
    const lineup=selectable.filter(i=>i!==car).sort((a,b)=>Math.abs(cars[a][4]-this.cfg[4])-Math.abs(cars[b][4]-this.cfg[4]));
    this.bots=remote?[{...remote,s:0,x:-this.x,v:0,dx:0,remote:true,angle:0}]:
-    Array.from({length:7},(_,i)=>({id:lineup[i],name:pilots[i],x:i%2?2.5:-2.5,lane:i%2?2.5:-2.5,s:7*(i+1),v:0,skill:.64+.044*i,dx:0}));
+    Array.from({length:7},(_,i)=>({id:lineup[i],name:pilots[i],x:i%2?2.5:-2.5,lane:i%2?2.5:-2.5,s:7*(i+1),v:0,skill:[.898,.936,.915,.96,.976,.945,.995][i],bold:[.42,.87,.21,.76,.53,.99,.69][i],dx:0,drift:0}));
  }
  change(dir){
    const g=this.gear+dir;
@@ -228,7 +229,7 @@ class Race {
    const drive=cfg[5]*(1-.65*(this.v/top)**1.55)*(this.gear===1?1:clamp(this.rpm*1.6,.18,1))*(draft?1.22:1);
    const cap=top*ratios[this.gear];
    const acceleration=hand?-21:brake?-28*clamp(grip,.48,1.12):gas?(this.shift>0?-.3:this.v<cap?drive:0):-3.8;
-   const drag=off?.31:mud?.84:water?.11+.31*flood:ice?.08:0;
+   const drag=off?shoulderDrag:mud?.84:water?.11+.31*flood:ice?.08:0;
    this.v=clamp(this.v+dt*(acceleration-drag*this.v),0,cap);
    if(burning(this,this.time))this.v=Math.max(0,this.v-40*dt);
    this.steer+=(steer-this.steer)*Math.min(1,dt*(steer?11:16));
@@ -260,29 +261,73 @@ class Race {
    for(const [i,o] of this.bots.entries()){
      if(o.finish||o.remote)continue;
      if(burning(o,now)){o.v=Math.max(0,o.v-30*dt);o.s+=o.v*dt;continue}
-     const skill=o.skill*Math.sqrt(tr.grip);
-     let goal=Math.min(cars[o.id][4]/3.6,this.top*1.04)*skill;
-     for(let d=0;d<85;d+=14)goal=Math.min(goal,Math.sqrt((8+tr.limit(o.s+d,.99)*.77)**2*skill**2+32*d));
-     let line=o.lane+1.15*Math.sin(o.s*.013+i*5)+clamp(tr.curve(o.s+26)*130,-2.5,2.5);
-     for(const q of [...this.bots,this]){
-       const gap=q.s-o.s;
-       if(q===o||q.finish||gap<0||gap>23||Math.abs(q.x-o.x)>2.35)continue;
-       line=clamp(q.x+(q.x>o.x? -3.2:3.2),-6.1,6.1);
-       if(gap<8&&Math.abs(q.x-o.x)<2.05)goal=Math.min(goal,q.v*.9);
+     const cfg=cars[o.id],pace=o.skill,grip=tr.grip*cfg[6];
+     const k=tr.curve(o.s),ahead=tr.curve(o.s+13),entry=tr.curve(o.s+43);
+     const surface=gripAt(tr,wrap(o.s,tr.L),o.x);
+     // Each driver has a preferred line and braking point. Plan a braking
+     // envelope from the next apex so long straights can be taken flat out.
+     const max=Math.min(cfg[4]/3.6,this.top*1.065)*pace;
+     const nerve=.91+.115*o.bold,stop=(21+5*o.bold)*tr.grip;
+     const look=Math.min(245,Math.ceil(o.v*o.v/(2*stop))+25);
+     let goal=max;
+     for(let d=0;d<look;d+=8){
+       const corner=tr.limit(o.s+d,grip)*pace*nerve;
+       if(corner<goal)goal=Math.min(goal,Math.sqrt(corner*corner+2*stop*Math.max(0,d-6+o.bold*6)))
      }
-     if(now<o.avoidUntil){
-       // Hold the escape lane while the steering unwinds, even after a pass.
-       const dir=o.avoid;
-       if(dir*(line-this.x)<2.7)line=clamp(this.x+dir*2.7,-6.1,6.1)
+     if(surface)goal*=surface==='mud'?.7:surface==='ice'?.79:.89;
+     const bend=clamp((k+ahead)*29,-1,1);
+     let line=o.lane*.48+clamp(3.55*bend-2.85*clamp(entry*66,-1,1),-4.1,4.1);
+     line+=.36*Math.sin(o.s*.042+i*3)+.21*Math.sin(now*1.58+i*7);
+     // Commit to an overtaking side, then hold it until the rear axle clears.
+     let lead=null,dist=Infinity;
+     for(let j=0;j<=this.bots.length;j++){
+       const q=this.bots[j]||this;
+       if(q===o||q.finish||q.dnf)continue;
+       const gap=wrap(q.s-o.s+tr.L*.5,tr.L)-tr.L*.5,side=q.x-o.x;
+       if(gap>0&&gap<dist&&gap<36&&Math.abs(side)<2.57){lead=q;dist=gap}
+       if(Math.abs(gap)<5.4&&Math.abs(side)<2.46){
+         const sign=Math.sign(side)||(i%2?1:-1);
+         if(sign*(q.x-line)<2.46)line=q.x-sign*2.56
+       }
      }
+     if(lead&&(o.v-lead.v>1.3||dist<16)){
+       if(!(now<o.passUntil)){
+         let dir=lead.x>o.x?-1:1;
+         if(Math.abs(lead.x-o.x)<.38)dir=lead.x>0?-1:1;
+         if(Math.abs(lead.x+dir*3.22)>6.4)dir=-dir;
+         o.passDir=dir;o.passUntil=now+1.12
+       }
+       o.passLine=clamp(lead.x+o.passDir*3.22,-6.42,6.42);
+       if(dist<8.2&&Math.abs(lead.x-o.x)<2.07)goal=Math.min(goal,Math.max(0,lead.v+(dist-6)*1.65))
+     }
+     if(now<o.passUntil)line=o.passLine;
+     if(now<o.avoidUntil&&o.avoid*(line-this.x)<2.7)line=this.x+o.avoid*2.7;
+     const throttle=Math.min(cfg[5],this.cfg[5]*1.085)*(1-.59*(o.v/max)**1.62)*pace;
+     o.brake=o.v>goal+.68;
+     o.v+=clamp(goal-o.v,-(stop+2)*dt,Math.max(0,throttle)*dt);
+     // Trail braking or low grip unloads the rear. The nose rotates in,
+     // the car slides towards the outside, then the driver countersteers.
+     const load=o.v*o.v*Math.abs(k)/Math.max(.4,grip);
+     if(!o.slide&&now>(o.recoverAt||0)&&Math.abs(k)>.011&&o.v>16&&
+         load>25-3*o.bold&&(o.brake||surface||load>32-o.bold*4)){
+       o.slide={at:now,sign:Math.sign(k),duration:.51+.29*o.bold+(surface?.21:0),
+         angle:(.135+.15*o.bold+(surface?.084:0))*clamp(load/28,.7,1.22)}
+     }
+     let yaw=0;
+     if(o.slide){
+       const f=(now-o.slide.at)/o.slide.duration;
+       if(f<1)yaw=o.slide.sign*o.slide.angle*Math.sin(Math.PI*f)**1.3;
+       else{o.slide=null;o.recoverAt=now+1.66}
+     }
+     o.drift=mix(o.drift||0,yaw,1-Math.exp(-dt*17));
      o.shove=(o.shove||0)*Math.exp(-dt*6.8);
-     o.steering=mix(o.steering??o.dx,clamp((line-o.x)*2.1,-5,5),1-Math.exp(-dt*6));
-     o.dx=o.steering+o.shove;
+     const desired=clamp((clamp(line,-6.52,6.52)-o.x)*2.65,-7.7,7.7)*clamp(o.v/14,0,1);
+     o.steering=mix(o.steering??o.dx,desired,1-Math.exp(-dt*7));
+     o.dx=o.steering+o.shove-o.drift*o.v*.29;
      o.bodyTurn=mix(o.bodyTurn||0,o.dx,1-Math.exp(-dt*11));
      o.x=clamp(o.x+o.dx*dt,-9.45,9.45);
-     if(gripAt(tr,wrap(o.s,tr.L),o.x))goal*=.74;
-     o.v+=clamp(goal-o.v,-23*dt,(Math.min(cars[o.id][5],this.cfg[5])-4*o.v/90)*o.skill*dt);
-     o.s+=o.v*dt;
+     if(Math.abs(o.x)>7.55)o.v*=Math.exp(-dt*shoulderDrag);
+     o.s+=o.v*dt*Math.cos(o.drift*.81);
      if(o.s>=this.end){o.s=this.end;o.finish=now;continue}
      this.contactWith(o,dt)
    }
