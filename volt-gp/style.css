@@ -244,3 +244,6 @@ nav{gap:2.2vw}#lobby svg{color:#ff4656}
  #hud.inside #accessories .round{height:9vh;width:9vh}
  #hud.inside #peerName{top:31.5vh}
 }
+.loadmark{position:absolute;right:max(3vw,env(safe-area-inset-right));top:calc(3vh + env(safe-area-inset-top));font:500 clamp(13px,1.3vw,21px) Onest,sans-serif;color:#fff}.loadmark sup{font-size:.52em;margin-left:.11em;vertical-align:super}
+.cockpitShell{display:none;pointer-events:none;position:absolute;inset:0;width:100%;height:100%}#hud.inside .cockpitShell{display:block}
+#fireFX{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}

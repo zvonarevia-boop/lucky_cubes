@@ -191,7 +191,7 @@ function model(id,lod){
 class View {
  constructor(el){
    this.el=el;this.root=new T.Scene();this.cam=new T.PerspectiveCamera(54,1,.075,1500);
-   const renderer=this.renderer=new T.WebGLRenderer({canvas:el,antialias:true,powerPreference:'high-performance'});
+   const renderer=this.renderer=new T.WebGLRenderer({canvas:el,antialias:false,powerPreference:'high-performance'});
    renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
    this.root.environment=environment();
    const sun=this.sun=new T.DirectionalLight('#fff0d6',2.45);
@@ -204,10 +204,11 @@ class View {
    this.cam.layers.enable(1);
    this.reflectCam=new T.PerspectiveCamera();
    this.mirror=new T.WebGLRenderTarget(768,432);
-   this.rivals=[];this.angle=0;this.quality=1;
+   this.rivals=[];this.angle=0;this.quality=1;this.spare=null;
  }
  load(i,id){
    if(this.index!==i){
+     this.refreshed=-Infinity;
      if(this.world)free(this.world);
      let tr=this.tr=circuits[i];this.index=i;
      const group=this.world=new T.Group();this.root.add(group);
@@ -223,8 +224,11 @@ class View {
      buildWorld(group,tr,i)
    }
    if(id!==this.id){
-     if(this.hero)free(this.hero);
-     this.id=id;this.hero=model(id,false);this.root.add(this.hero);
+     const reuse=this.spare?.id===id;
+     if(this.spare&&!reuse)free(this.spare.car);
+     const car=reuse?this.spare.car:model(id,false);
+     if(this.hero){this.hero.removeFromParent();this.spare={id:this.id,car:this.hero}}
+     this.id=id;this.hero=car;this.root.add(car);this.refreshed=-Infinity;
    }
  }
  size(racing=false){
@@ -236,7 +240,7 @@ class View {
  grid(r){
    for(let o of this.rivals)free(o);
    this.rivals=r.bots.map(b=>{let m=model(b.id,true);this.root.add(m);return m});
-   this.quality=1;this.key.intensity=.74;this.size(true);
+   this.driving=true;this.refreshed=-Infinity;this.quality=1;this.key.intensity=.74;this.size(true);
  }
  pose(car,s,x,yaw=0){
    const a=this.tr.at(s,x);car.position.set(a.x,.006,a.z);car.rotation.y=a.yaw+yaw;return a
@@ -253,7 +257,10 @@ class View {
    this.sun.position.copy(p).add(new T.Vector3(12,this.index===1?9:17,20));this.sun.target.position.copy(p);
    const u=this.world.userData.projectors;
    u.mirrorOn.value=0;
-   if(this.tr.precip>0&&this.renderer.setRenderTarget&&this.quality>.62){
+   if(this.tr.precip>0&&this.renderer.setRenderTarget){
+     const time=this.world.userData.time.value;
+     if(time<this.refreshed||this.driving&&time-this.refreshed>=(this.quality<.75?.055:.031)||this.refCamera!==c.near||this.refAspect!==c.aspect||Math.abs(this.refFov-c.fov)>1.5||this.refAngle!==this.cameraMode||time===0){
+     this.refreshed=time;this.refCamera=c.near;this.refAspect=c.aspect;this.refFov=c.fov;this.refAngle=this.cameraMode;
      const rc=this.reflectCam;
      rc.copy(c);rc.layers.set(0);rc.position.y*=-1;
      rc.quaternion.set(-c.quaternion.x,c.quaternion.y,-c.quaternion.z,c.quaternion.w);
@@ -262,12 +269,17 @@ class View {
      this.renderer.setRenderTarget(this.mirror);
      this.renderer.render(this.root,rc);
      this.renderer.setRenderTarget(null);this.renderer.shadowMap.autoUpdate=true;
+     }
      u.mirrorTex.value=this.mirror.texture;u.mirrorOn.value=1
    }
-   this.renderer.render(this.root,c)
+   const time=this.world.userData.time.value;
+   const shadow=this.renderer.shadowMap;
+   shadow.autoUpdate=time===0||!this.sunTick||this.driving&&(time<this.sunTick||time-this.sunTick>=(this.quality<.8?.042:.017));
+   if(shadow.autoUpdate)this.sunTick=time;
+   this.renderer.render(this.root,c);shadow.autoUpdate=true
  }
  menu(angle=0){
-   this.cam.near=.075;this.quality=1;this.angle=angle;this.rivals.forEach(m=>m.visible=false);
+   this.driving=false;this.cam.near=.075;this.quality=1;this.angle=angle;this.rivals.forEach(m=>m.visible=false);
    this.key.intensity=1.48;this.root.fog.density=this.tr.fog;
    this.world.userData.projectors.lightPower.value.set(0,0);
    this.world.userData.advance(0,null,null);
@@ -301,10 +313,11 @@ class View {
      w.rotation.order='YXZ';w.rotation.x=-r.s/.36;
      if(w.position.z<0)w.rotation.y=-r.steer*.24
    }
+   this.cameraMode=high;
    const inside=high==='seat';
    r.bots.forEach((b,i)=>{
      let m=this.rivals[i],delta=wrap(b.s-r.s+tr.L/2,tr.L)-tr.L/2;
-     m.visible=!b.finish&&!b.dnf&&delta>(inside?-180:-4)&&delta<295;
+     m.visible=!b.finish&&!b.dnf&&delta>(inside?-180:-30)&&delta<295;
      if(!m.visible)return;
      this.pose(m,b.s,b.x,b.remote?-b.angle:-b.dx*.012);
      m.userData.brake.emissiveIntensity=b.brake?5:.45;

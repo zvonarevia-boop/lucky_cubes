@@ -4,6 +4,7 @@ function renderScale(racing,quality) {
  const mode=typeof profile!=='undefined'?profile.renderMode:'4k';
  const w=innerWidth,h=innerHeight,major=Math.max(w,h),minor=Math.min(w,h);
  const target=mode==='hd'?1920:mode==='2k'?2560:3840,cap=Math.min(target/major,target*9/16/minor);
+ if(mode==='4k'&&racing&&typeof profile!=='undefined'&&!profile.fixedGraphics)return cap*quality;
  if(mode!=='auto')return cap;
  return Math.min(cap,Math.max(devicePixelRatio||1,Math.min(2,cap)))*(racing?quality:1)
 }
@@ -157,8 +158,8 @@ function buildWeather(root,tr) {
      float life=fract(seed.w+uTime*2.15);
      vec2 forward=vec2(sin(uSpray.z),-cos(uSpray.z)),side=vec2(-forward.y,forward.x);
      vec2 p=uSpray.xy+side*sign(seed.x-.5)*(.82+life*seed.y*1.4)-forward*(1.68+life*(1.87+seed.z*3.3));
-     vec4 mv=viewMatrix*vec4(p.x,.08+life*(1.-life)*(seed.y*3.5+.5),p.y,1.);
-     mv.xy+=position.xy*(.025+life*seed.x*.36);
+     vec4 mv=viewMatrix*vec4(p.x,.08+life*(1.-life)*(seed.y*3.5+.5)*max(1.,uSpray.w),p.y,1.);
+     mv.xy+=position.xy*(.025+life*seed.x*.36)*max(1.,uSpray.w);
      opacity=(1.-life)*uSpray.w*.59;
      gl_Position=projectionMatrix*mv;`,`
      float a=max(0.,1.-length(st-.5)*2.);gl_FragColor=vec4(uHue,a*opacity);`);
@@ -170,10 +171,10 @@ function buildWeather(root,tr) {
    const mud=r?.hazard==='mud'||Math.abs(r?.x||0)>7.55;
    plume.visible=!!(speed>4&&(mud||tr.precip||r.hazard||r.hand));
    if(plume.visible){
-     spray.value.set(car.x,car.z,head,Math.min(1,speed/27)*(mud||r.hazard||r.hand?1:.49));
+     spray.value.set(car.x,car.z,head,Math.min(1,speed/27)*(r.hazard==='water'?1+Math.min(1.25,speed/46):mud||r.hazard||r.hand?1:.49));
      sprayHue.value.set(mud?0x93603d:0xc2dcf6)
    }
-   for(const [mesh,total] of layers)mesh.geometry.instanceCount=Math.floor(total*q)
+   for(const [mesh,total] of layers)mesh.geometry.instanceCount=Math.floor(total*Math.min(1,q*q+.13))
  }
 }
 // Project paired dipped beams onto real world surfaces. The low vertical
@@ -245,13 +246,33 @@ function buildHazards(root,tr,coat){
  }
  for(const patch of tr.patches){
    const {s,x,w,l,kind}=patch,wat=kind==='water',frozen=kind==='ice';
-   const a=tr.at(s,x),geom=new T.CircleGeometry(1,72),pos=geom.attributes.position;
-   for(let i=1;i<=72;i++){
-     let u=pos.getX(i),v=pos.getY(i),f=1-(rnd()*.18);
-     const pt=tr.at(s+v*f*l,x+u*f*w);pos.setXYZ(i,pt.x-a.x,0,pt.z-a.z)
+   const a=tr.at(s,x);
+   let geom;
+   if(wat){
+     const points=[],indices=[],cols=[];
+     for(let i=0;i<=72;i++){
+       const u=i/36-1,[lo,hi]=shore(patch,u);
+       for(let j=0;j<5;j++){
+         const pt=tr.at(s+u*l,mix(lo,hi,[0,.034,.43,.973,1][j]));
+         points.push(pt.x-a.x,0,pt.z-a.z);
+         const edge=j===0||j===4,shade=edge?.68:.27+.033*Math.sin(u*19);
+         cols.push(shade*.54,shade*.83,shade*1.12);
+         const k=i*5+j;if(j&&i)indices.push(k-6,k-5,k,k-6,k,k-1)
+       }
+     }
+     geom=new T.BufferGeometry();geom.setAttribute('position',new T.Float32BufferAttribute(points,3));
+     geom.setAttribute('color',new T.Float32BufferAttribute(cols,3));geom.setIndex(indices)
+   }else{
+     geom=new T.CircleGeometry(1,72);const pos=geom.attributes.position;
+     for(let i=1;i<=72;i++){
+       let u=pos.getX(i),v=pos.getY(i),f=1-(rnd()*.18);
+       const pt=tr.at(s+v*f*l,x+u*f*w);pos.setXYZ(i,pt.x-a.x,0,pt.z-a.z)
+     }
+     pos.setXYZ(73,pos.getX(1),0,pos.getZ(1))
    }
-   pos.setXYZ(73,pos.getX(1),0,pos.getZ(1));geom.computeVertexNormals();
-   const material=coat(new T.MeshStandardMaterial({color:wat?0x54779a:frozen?0xcadff6:0x623619,metalness:wat?.53:.1,roughness:wat?.06:frozen?.23:1,transparent:true,opacity:wat?.55:.9,side:T.DoubleSide}));
+   geom.computeVertexNormals();
+   const material=coat(new T.MeshStandardMaterial({color:wat?0xffffff:frozen?0xcadff6:0x623619,vertexColors:wat,metalness:wat?.38:.1,roughness:wat?.042:frozen?.23:1,transparent:true,opacity:wat?.72:.9,side:T.DoubleSide}),wat);
+   material.forceSinglePass=true;
    const mesh=new T.Mesh(geom,material);mesh.position.set(a.x,.019,a.z);root.add(mesh);mesh.layers.set(1);
    for(let j=0;j<(wat?64:202);j++){
       const z=2*rnd()-1,dx=(2*rnd()-1)*Math.sqrt(1-z*z),v=wat?.048:.09;
@@ -269,4 +290,81 @@ function buildHazards(root,tr,coat){
 function weatherFX(r){
  // Only the impact flash belongs to the HUD.
  $('fx').style.boxShadow=r.impact>.5?'inset 0 0 '+Math.round(r.impact*40)+'px #ff493db0':'none'
+}
+
+// Project each burning engine into the current camera. Sprites are built
+// only after a severe impact. Ballistic sparks and smoke use race time.
+let fireTiles;
+function fireArt(){
+ if(fireTiles)return fireTiles;
+ fireTiles=[['#fffcd6','#ffd337ee','#ff570ca8','#d52c0014'],['#ffffff','#fff096','#ff6300cb','#b4120011'],['#373337bd','#29282ac7','#2d2b2c64','#382f2a0a']].map((palette,i)=>{
+   const c=canvas(128,128),rand=randomSource(19+i);
+   const v=c.createRadialGradient(64,68,1,64,64,63);
+   palette.forEach((s,j)=>v.addColorStop([0,.27,.68,.99][j],s));v.addColorStop(1,'#00000000');
+   c.fillStyle=v;c.fillRect(0,0,128,128);
+   for(let j=0;j<21;j++){
+     const a=j*2.4,rad=12+rand()*30;
+     glow(c,64+Math.cos(a)*rad,64+Math.sin(a)*rad,10+rand()*13,palette[i===2?2:1])
+   }
+   return c.canvas
+ });
+ return fireTiles
+}
+function drawCrash(view,r,el,camera){
+ const hit=burning(r,r.time)||r.bots.some(o=>burning(o,r.time));
+ if(!hit){if(!el.hidden)el.hidden=true;return}
+ const W=Math.round(1300*innerWidth/innerHeight),H=1300;
+ if(el.width!==W||el.height!==H){el.width=W;el.height=H}
+ el.hidden=false;
+ const c=el.getContext('2d'),[flame,flash,smoke]=fireArt(),inside=camera==='seat';
+ c.clearRect(0,0,W,H);
+ const drivers=[...r.bots,r];
+ for(const o of drivers){
+   if(!burning(o,r.time)||o.dnf)continue;
+   const self=o===r,t=r.time-o.hitAt,age=t-1.23;
+   let x=W/2,y=H*(inside?.55:.71),size=H*.21;
+   if(self&&inside)size=H*.168;
+   else if(view.cam){
+     const pos=r.tr.at(o.s-1,o.x);
+     const projected=new T.Vector3(pos.x,.6,pos.z).project(view.cam);
+     if(projected.z>1||projected.z<0)continue;
+     x=(.5+.5*projected.x)*W;y=(.5-.5*projected.y)*H;
+     const dist=Math.hypot(view.cam.position.x-pos.x,view.cam.position.z-pos.z);
+     size=Math.min(.38*H,H*.99/Math.max(1,dist))
+   }else if(!self){
+     const back=inside?0:camera?10.6:W<H?8.85:6.25,origin=r.tr.at(r.s,r.x),p=r.tr.at(o.s-1,o.x);
+     const dx=p.x-origin.x,dz=p.z-origin.z,cs=Math.cos(r.head),sn=Math.sin(r.head),dep=dx*sn-dz*cs+back;
+     if(dep<.4)continue;size=H*(inside?.742:.91)/dep;
+     x+=(dx*cs+dz*sn)*size;y=(inside?.407:.32)*H+((inside?1:camera||W<H?3.5:2.3)-.52)*size
+   }
+   const seed=randomSource(204+o.id);
+   c.save();c.translate(x,y);c.scale(size,size);
+   const puff=(pic,X,Y,w,h,A)=>{c.globalAlpha=clamp(A,0,1);c.drawImage(pic,X-w/2,Y-h/2,w,h)};
+   for(let j=0;j<28;j++){
+     const f=(t*.59+seed())%1,a=seed()*tau,b=seed()*2-1;
+     const k=(.22+f*1.63)*(age<0?1:1.75);
+     puff(smoke,b*(.28+f*.79)+Math.sin(a+t)*.25,-f*2.9,k,k,Math.min(t*4,1-f,(2.6-t)*1.1))
+   }
+   c.globalCompositeOperation='lighter';
+   for(let j=0;j<28;j++){
+     const f=(t*(1.9+seed())+seed())%1,b=seed()*2-1;
+     const h=.29+seed()*.68;
+     puff(flame,b*(.53-.26*f)+Math.sin(t*13+j)*.11,-f*(1+seed()*.78),h*(1-f*.62),h*1.76,(1-f)*Math.min(t*6,1,(1.93-t)*2)*.8)
+   }
+   if(age>0){
+     const wave=1-Math.exp(-age*12);
+     for(let j=0;j<19;j++){
+       const a=seed()*tau,len=wave*(.51+seed()*1.7),d=wave*(.99+seed()*2.31);
+       puff(j<4?flash:flame,Math.cos(a)*len,Math.sin(a)*len*.79-age*1.2,d,d,Math.exp(-age*4.4))
+     }
+     c.globalAlpha=clamp(1-age*1.28,0,1);c.lineWidth=.014;c.strokeStyle='#ffb136';c.beginPath();
+     for(let i=0;i<78;i++){
+       const a=seed()*tau,v=2+seed()*7,U=Math.cos(a)*v,V=Math.sin(a)*v-2;
+       const Y=V*age+age*age*4;
+       c.moveTo(U*age,Y);c.lineTo(U*(age-.039),Y-(V+age*8)*.039)
+     }
+     c.stroke()
+   }
+   c.restore()
+ }
 }

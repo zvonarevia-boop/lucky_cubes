@@ -41,12 +41,35 @@ const climates=[
 const selectable=cars.map((_,i)=>i).filter(i=>i!==6&&i!==7);
 const pilots=['Лео','Ника','Кай','Вега','Марк','Алиса','Рэй'];
 const signed=a=>Math.atan2(Math.sin(a),Math.cos(a));
+// A shared longitudinal section controls the visible shoreline and both tyres.
+function shore(p,u){
+ const a=p.s*.071,edge=Math.sqrt(Math.max(0,1-u*u));
+ const offset=.151*Math.sin(a+5*u)+.076*Math.sin(13*u+.31*a);
+ const span=edge*(.91+.108*Math.sin(a+11*u)+.086*Math.cos(21*u-a)+.034*Math.cos(43*u+a));
+ return [p.x+(offset-span)*p.w,p.x+(offset+span)*p.w]
+}
 const gripAt=(tr,s,x)=>{
  for(const patch of tr.patches){
-   if(Math.abs(s-patch.s)<patch.l&&((s-patch.s)/patch.l)**2+((x-patch.x)/patch.w)**2<1)return patch.kind;
+   if(Math.abs(s-patch.s)>=patch.l)continue;
+   const u=(s-patch.s)/patch.l;
+   if(patch.kind==='water'){
+     const [lo,hi]=shore(patch,u);
+     if(x+.79>lo&&x-.79<hi)return 'water'
+   }else if(u*u+((x-patch.x)/patch.w)**2<1)return patch.kind
  }
- return '';
+ return ''
 };
+function poolDepth(tr,s,x){
+ for(const p of tr.patches){
+   if(p.kind!=='water'||Math.abs(s-p.s)>=p.l)continue;
+   const u=(s-p.s)/p.l,[lo,hi]=shore(p,u);
+   const wheel=d=>clamp(Math.min(x+.79*d-lo,hi-x-.79*d)*1.32,0,1)*Math.sqrt(1-u*u);
+   return [wheel(-1),wheel(1)]
+ }
+ return [0,0]
+}
+function raceGap(o,r){return wrap(o.s-r.s+r.tr.L*.5,r.tr.L)-r.tr.L*.5}
+function burning(o,t){return o.hitAt!=null&&t>=o.hitAt&&t-o.hitAt<2.6}
 // Arc length sampling keeps speed and wheel travel independent of the spline knots.
 for(const tr of circuits){
  const spline=new THREE.CatmullRomCurve3(tr.points.map(([x,z])=>new THREE.Vector3(x,0,z)),true);
@@ -103,6 +126,17 @@ class Race {
  }
  // No steering from the spline. Integrate heading in world space, then
  // project the velocity onto the tangent and normal of the road.
+ // Require a fast approach and a hard longitudinal impact, never a pass,
+ // a side brush or contact with a guard rail. Velocities are metres/second.
+ hardHit(o,diff,side){
+   if(this.finished||o.finish||o.dnf||diff<2.9||diff>4.35||Math.abs(side)>1.65||
+      this.v<170/3.6||this.time-(this.hitAt??-10)<4.5||burning(o,this.time))return false;
+   const close=this.v*Math.cos(this.angle)-o.v*Math.cos(o.angle||0);
+   if(close<85/3.6)return false;
+   this.hitAt=this.time;this.impact=1;this.v*=.08;this.gear=1;this.spin=0;
+   if(!o.remote){o.hitAt=this.time;o.v*=.16}
+   return true
+ }
  tick(dt,gas,brake,steer,hand=false) {
    if(this.finished)return;
    this.time+=dt;
@@ -114,15 +148,25 @@ class Race {
    }
    const off=Math.abs(this.x)>7.55,zone=gripAt(tr,wrap(this.s,tr.L),this.x);
    const mud=zone==='mud',water=zone==='water',ice=zone==='ice',wet=mud||water||ice;
-   const grip=cfg[6]*tr.grip*(off?.61:ice?.41:mud?.54:water?.63:1);
+   let flood=0;
+   if(water){
+     const [left,right]=poolDepth(tr,wrap(this.s,tr.L),this.x);
+     flood=(left+right)*.5*clamp(this.v/44,0,1.3);
+     this.spin+=(right-left)*flood*dt*1.52;
+     if(this.v>3&&(this.hazard!=='water'||this.time-(this.splash?.at??-10)>.22)){
+       this.splash={at:this.time,power:clamp(this.v/56,.12,1.45)*(.55+flood*.58),bias:right-left}
+     }
+   }
+   const grip=cfg[6]*tr.grip*(off?.61:ice?.41:mud?.54:water?clamp(.89-.36*flood,.45,.89):1);
    if(zone!==this.hazard&&wet)this.spin+=(this.x>0?1:-1)*Math.min(.64,this.v*.011)*(ice?1.3:1);
    this.hazard=zone;this.hand=hand;
    const draft=this.bots.some(o=>o.s>this.s&&o.s-this.s<22&&Math.abs(o.x-this.x)<1.9);
    const drive=cfg[5]*(1-.65*(this.v/top)**1.55)*(this.gear===1?1:clamp(this.rpm*1.6,.18,1))*(draft?1.22:1);
    const cap=top*ratios[this.gear];
    const acceleration=hand?-21:brake?-28*clamp(grip,.48,1.12):gas?(this.shift>0?-.3:this.v<cap?drive:0):-3.8;
-   const drag=off?.62:mud?.84:water?.32:ice?.08:0;
+   const drag=off?.62:mud?.84:water?.11+.31*flood:ice?.08:0;
    this.v=clamp(this.v+dt*(acceleration-drag*this.v),0,cap);
+   if(burning(this,this.time))this.v=Math.max(0,this.v-40*dt);
    this.steer+=(steer-this.steer)*Math.min(1,dt*(steer?11:16));
    const yawRate=Math.min(1.74,58*grip/Math.max(1,this.v))*(hand?1.46:1);
    const steerRate=this.steer*yawRate*clamp(this.v/10,.38,1);
@@ -140,6 +184,7 @@ class Race {
    }else if(Math.abs(this.x)<10.3)this.stuck=false;
    this.s=Math.max(0,this.s+this.v*dt*Math.cos(heading)/(1-clamp(k*this.x,-.32,.32)));
    if(!this.online)this.ai(dt,this.time);
+   else for(const o of this.bots)if(o.stamp)this.hardHit(o,raceGap(o,this),this.x-o.x);
    this.place=1+this.bots.filter(o=>!o.dnf&&(o.finish||o.s>this.s||(o.remote&&!this.host&&o.s===this.s))).length;
    if(this.s>=this.lap*tr.L){
      this.lastLap=this.time-this.lapStart;this.best=Math.min(this.best,this.lastLap);this.lapStart=this.time;
@@ -153,6 +198,7 @@ class Race {
    const {tr}=this;
    for(const [i,o] of this.bots.entries()){
      if(o.finish||o.remote)continue;
+     if(burning(o,now)){o.v=Math.max(0,o.v-30*dt);o.s+=o.v*dt;continue}
      const skill=o.skill*Math.sqrt(tr.grip);
      let goal=Math.min(cars[o.id][4]/3.6,this.top*1.04)*skill;
      for(let d=0;d<85;d+=14)goal=Math.min(goal,Math.sqrt((8+tr.limit(o.s+d,.99)*.77)**2*skill**2+32*d));
@@ -171,6 +217,7 @@ class Race {
      if(o.s>=this.end){o.s=this.end;o.finish=now;continue}
      const diff=wrap(o.s-this.s+tr.L/2,tr.L)-tr.L/2,side=this.x-o.x;
      if(!this.finished&&Math.abs(diff)<4.35&&Math.abs(side)<1.95){
+       if(this.hardHit(o,diff,side)){this.s=Math.max(0,this.s-(4.36-diff));continue}
        if(diff>=3.8&&this.v>o.v){
          this.v=o.v*.94;this.s=Math.max(0,this.s-(4.36-diff));this.impact=.85;
        }else if(diff<=-3.8&&o.v>this.v){o.v=this.v*.94;o.s-=4.36+diff}

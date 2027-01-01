@@ -62,7 +62,7 @@ function setMode(manual){
 }
 function showMenu(t=0,id=profile.car){
  clearInterval(settleTimer);closeDialog();state='menu';tab=t;chosen=id;angle=0;resetKeys();engine(0,0);
- if(view.seatRig){view.seatRig=null;$('interior').width=1;$('interior').height=1}
+ if(view.seatRig){view.seatRig.base.remove?.();view.seatRig.visor?.remove?.();view.seatRig=null;$('interior').width=1;$('interior').height=1}
  $('hud').hidden=true;$('menu').hidden=false;
  $('raceInfo').hidden=!!t;$('carInfo').hidden=$('spin').hidden=!t;
  all('[data-tab]').forEach((el,i)=>el.classList.toggle('active',i===t));
@@ -115,9 +115,10 @@ function showMenu(t=0,id=profile.car){
 }
 all('[data-tab]').forEach((el,i)=>el.onclick=()=>showMenu(i,i===2?shopCar():profile.car));
 all('[data-mode]').forEach((el,i)=>el.onclick=()=>setMode(!!i));
-let spinX;
+let spinX,spinFrame=false;
 $('spin').onpointerdown=e=>{spinX=e.clientX;$('spin').setPointerCapture(e.pointerId)};
-$('spin').onpointermove=e=>{if($('spin').hasPointerCapture(e.pointerId)){angle+=(e.clientX-spinX)*.013;spinX=e.clientX;view.menu(angle)}};
+$('spin').onpointermove=e=>{if($('spin').hasPointerCapture(e.pointerId)){angle+=(e.clientX-spinX)*.013;spinX=e.clientX;
+ if(!spinFrame){spinFrame=true;requestAnimationFrame(()=>{spinFrame=false;if(state==='menu'&&tab)view.menu(angle)})}}};
 function openDialog(kind,title,html,actions){
  dialog=kind;$('overlay').hidden=false;
  $('dialog').innerHTML='<h2>'+title+'</h2>'+html;
@@ -134,8 +135,8 @@ function setupKeys(){
  const items=Object.keys(defaults).map(k=>'<label>'+labels[k]+'<button class="bind" data-bind="'+k+'">'+keyName(profile.keys[k])+'</button></label>').join('');
  openDialog('keys','Настройки','<label class="quality">Разрешение графики<select id="quality"><option value="4k">4K · 3840 × 2160</option><option value="auto">Авто · до 4K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><p id="resolution"></p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Кнопка камеры переключает вид сзади, из кабины и сверху. В кабине доступны дворники. Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
  const menu=$('quality');menu.value=profile.renderMode||'4k';
- const readout=()=>{$('resolution').textContent='Кадр '+view.el.width+' × '+view.el.height+' · '+(menu.value==='auto'?'Разрешение в гонке зависит от частоты кадров.':'Фиксированное качество с учётом пропорций экрана.')};
- menu.onchange=()=>{profile.renderMode=menu.value;save();view.quality=1;view.menu(angle);readout()};readout();
+ const readout=()=>{$('resolution').textContent='Кадр '+view.el.width+' × '+view.el.height+' · '+(menu.value==='auto'||menu.value==='4k'&&!profile.fixedGraphics?'В гонке детализация трассы подстраивается под частоту кадров.':'Фиксированное качество с учётом пропорций экрана.')};
+ menu.onchange=()=>{profile.fixedGraphics=true;profile.renderMode=menu.value;save();view.quality=1;view.menu(angle);readout()};readout();
  all('[data-bind]').forEach(b=>b.onclick=()=>{
    all('[data-bind]').forEach(n=>{n.classList.remove('edit');n.textContent=keyName(profile.keys[n.dataset.bind])});
    binding=b.dataset.bind;b.textContent='…';b.classList.add('edit');$('keyTip').textContent=labels[binding]+' · нажмите новую клавишу'
@@ -211,7 +212,7 @@ function launch(r,waiting=false){
  if(r.online)$('peerName').textContent='◆ '+r.bots[0].name+' · '+cars[r.bots[0].id][0];
  $('hud').hidden=false;$('menu').hidden=true;
  count=3;lastCount=4;pending=0;state=waiting?'waiting':'race';clock=0;lag=0;
- cameraHUD();lightState();updateHud();drawDrive(false)
+ view.frameCost=0;cameraHUD();lightState();updateHud();drawDrive(false)
 }
 function resume(){closeDialog();state='race';clock=0;audioInit()}
 function pause(){
@@ -282,12 +283,13 @@ function cameraHUD(){
 }
 function switchCam(){
  if(!race||state!=='race'||dialog)return;
- profile.high=profile.high==='seat'?true:profile.high?false:'seat';
+ view.dialKey=-1;profile.high=profile.high==='seat'?true:profile.high?false:'seat';
  cameraHUD();save()
 }
 function drawDrive(brake){
  view.drive(race,brake,profile.high);
- if(profile.high==='seat')drawInterior(view,race,$('interior'),race.time-Math.max(0,count))
+ if(profile.high==='seat')drawInterior(view,race,$('interior'),race.time-Math.max(0,count));
+ drawCrash(view,race,$('fireFX'),profile.high)
 }
 function action(k){
  if(k==='pause'){if(state==='paused')resume();else pause();return}
@@ -350,7 +352,8 @@ function updateHud(){
  const label=count>0?String(Math.ceil(count)):r.time<.79?'СТАРТ':'';
  if($('signal').textContent!==label)$('signal').textContent=label;
  let hint='';
- if(r.stuck||Math.abs(r.angle)>1.45)hint='Вернуться на трассу  ↻  '+keyName(profile.keys.reset);
+ if(burning(r,r.time))hint=r.time-r.hitAt<1.23?'Возгорание двигателя':'Восстановление болида';
+ else if(r.stuck||Math.abs(r.angle)>1.45)hint='Вернуться на трассу  ↻  '+keyName(profile.keys.reset);
  else if(r.hazard)hint=({mud:'Грязь',ice:'Гололёд',water:'Лужа'})[r.hazard]+' · скользко';
  else if(r.tr.fog>.02&&!r.fogs&&(count>0||r.time<5))hint='Включите противотуманки  '+keyName(profile.keys.fogs);
  else if(r.tr.id===6&&!r.lights&&(count>0||r.time<5))hint='Включите фары  '+keyName(profile.keys.lights);
@@ -363,19 +366,35 @@ function updateHud(){
  else if(r.v>r.tr.limit(r.s+27)*1.25)hint=r.tr.curve(r.s+27)>0?'Тормозите   →':'←   Тормозите';
  if($('hint').textContent!==hint)$('hint').textContent=hint;
  for(let b of all('[data-key]'))b.classList.toggle('pressed',!!held[b.dataset.key]);
- drawMap();if(profile.high!=='seat')drawDial();weatherFX(r)
+ if(view.mapTime==null||r.time-view.mapTime>.033||r.time<=view.mapTime){drawMap();view.mapTime=r.time}
+ if(profile.high!=='seat'&&(view.dialKey!==r.gear*1000+Math.round(r.v*3.6)||!r.time)){drawDial();view.dialKey=r.gear*1000+Math.round(r.v*3.6)}
+ weatherFX(r)
 }
 let lag=0;
 function frame(now){
  requestAnimationFrame(frame);
- if(state==='menu'&&!dialog&&!document.hidden&&view instanceof View&&now-(view.lastPreview||0)>66){
-   view.lastPreview=now;view.world.userData.advance(now*.001,null,null);view.render()
+ if(state==='menu'&&!dialog&&!document.hidden&&view instanceof View&&(view.tr.precip||view.tr.fog>.009||view.world.userData.stands.some(g=>g.visible))){
+   const elapsed=now-(view.lastPreview||now);
+   view.previewBudget=elapsed>24?.55:1;
+   view.lastPreview=now;view.world.userData.advance(now*.001,null,null,view.previewBudget||1);view.render()
  }
  if(state!=='race')return;
  const delta=clock?Math.max(0,(now-clock)/1000):0;clock=now;
- if((!profile.renderMode||profile.renderMode==='auto')&&delta>.036&&count<2.8&&view.quality>.62){
-   if(++lag>10){view.quality=Math.max(.52,view.quality*(delta>.08?.68:.8));view.size(true);lag=0}
- }else lag=Math.max(0,lag-1);
+ // Keep the 4K cockpit independent of the racing background. The default
+ // mode recovers detail with headroom. Explicit fixed resolutions stay fixed.
+ const adaptive=profile.renderMode==='auto'||profile.renderMode==='4k'&&!profile.fixedGraphics;
+ if(delta>0&&delta<1&&count<2.8){
+   view.frameCost=mix(view.frameCost||delta,delta,.15);
+   const target=view.frameCost>.022?-1:view.frameCost<.014?1:0;
+   lag=target===0?0:Math.sign(lag)===target?lag+target:target;
+   if(lag<=-8||lag>=80){
+     const old=view.quality;
+     const min=view instanceof View?.55:.39;
+     view.quality=clamp(old*(lag>0?1.095:view.frameCost>.055?.68:.88),min,1);
+     if(adaptive&&old!==view.quality)view.size(true);
+     lag=0
+   }
+ }
  const dt=Math.min(.5,delta),gas=!!held.gas,brake=!!held.brake;
  if(count>0){
    count=room?.start?clamp((room.start-Date.now())/1000,0,3):Math.max(0,count-delta);

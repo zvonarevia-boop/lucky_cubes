@@ -26,8 +26,10 @@ function carSprite(id,angle,front,width){
  });
  const scale=(width-2)/(x-u),h=Math.ceil((y-v)*scale)+2,c=canvas(width,h),im=c.createImageData(width,h);
  const z=new Float32Array(width*h).fill(10),data=im.data;
+ const pixels=new Map();
  for(const {arr,idx,map} of pts){
-   const tex=map?.getContext('2d').getImageData(0,0,map.width,map.height).data;
+   if(map&&!pixels.has(map))pixels.set(map,map.getContext('2d').getImageData(0,0,map.width,map.height).data);
+   const tex=pixels.get(map);
    for(const a of arr){a[0]=(a[0]-u)*scale+1;a[1]=(a[1]-v)*scale+1}
    for(let j=0;j<idx.length;j+=3){
      const a=arr[idx[j]],b=arr[idx[j+1]],d=arr[idx[j+2]];
@@ -49,10 +51,46 @@ function carSprite(id,angle,front,width){
  c.putImageData(im,0,0);free(car);return c.canvas
 }
 class LiteView {
- constructor(el){this.el=el;this.c=el.getContext('2d');this.quality=1;this.sprites={};this.road=asphalt();
-   if(typeof createImageBitmap==='function')createImageBitmap(this.road).then(bitmap=>this.road=bitmap).catch(()=>{})}
+ constructor(el){this.el=el;this.c=el.getContext('2d',{alpha:false,desynchronized:true});this.scenery=new Map();this.quality=1;this.sprites={};this.road=asphalt();this.catalog=new Map();
+   const mip=canvas(1024,1024);mip.drawImage(this.road,0,0,1024,1024);this.mip=mip.canvas;
+   if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined')try{
+     const worker=this.worker=new Worker('paint-worker.js?v=9');
+     worker.onerror=()=>{worker.terminate();this.busy=this.worker=null;if(this.preview)this.menu(this.preview.angle,true)};
+     worker.onmessage=({data:{key,bitmap}})=>{
+       this.busy=null;
+       this.remember(key,bitmap);
+       if(this.preview?.key===key)this.menu(this.preview.angle,true);
+       this.nextPreview()
+     }
+   }catch{}
+   for(const name of ['road','mip'])this.upload(this,name)
+ }
+ upload(cache,key){
+   const src=cache[key];
+   if(typeof createImageBitmap==='function'&&src?.getContext)
+     createImageBitmap(src).then(pic=>{if(cache[key]===src)cache[key]=pic;else pic.close()}).catch(()=>{})
+ }
+ remember(key,pic){
+   this.catalog.set(key,pic);
+   while(this.catalog.size>5){
+     const old=this.catalog.keys().next().value;
+     if(this.catalog.get(old)!==this.poster)this.catalog.get(old).close?.();
+     this.catalog.delete(old)
+   }
+ }
+ nextPreview(){
+   if(!this.worker||this.busy||!this.preview)return;
+   const data=this.preview;
+   if(!this.catalog.has(data.key)){this.busy=data.key;this.worker.postMessage(data)}
+   else if(!data.angle&&data.id===8&&typeof shopCar==='function'){
+     const id=shopCar(),key=id+'/'+data.width+'/0.000';
+     if(!this.catalog.has(key)){this.busy=key;this.worker.postMessage({...data,id,key})}
+   }
+ }
  load(i,id){
    if(i!==this.index){this.tr=circuits[i];this.index=i;
+     const ready=this.scenery.get(i);
+     if(ready){Object.assign(this,ready);this.id=id;return}
      const sky=canvas(3072,416),tree=canvas(144,216);
      sky.drawImage(panorama(i),0,0,6144,832,0,0,3072,416);this.sky=sky.canvas;
      tree.drawImage(nature(this.tr.biome),0,0,144,216);this.tree=tree.canvas;
@@ -65,20 +103,23 @@ class LiteView {
        }
        return {mid,side,rows}
      });
+     const pack={sky:this.sky,tree:this.tree,ad:this.ad,blocks:this.blocks};
+     this.scenery.set(i,pack);if(this.scenery.size>3)this.scenery.delete(this.scenery.keys().next().value);
      if(typeof createImageBitmap==='function')for(const k of ['sky','tree','ad']){
        const original=this[k];
-       createImageBitmap(original).then(pic=>{if(this[k]===original)this[k]=pic;else pic.close()}).catch(()=>{})
+       createImageBitmap(original).then(pic=>{if(this[k]===original)this[k]=pic;if(this.scenery.has(i))pack[k]=pic;else pic.close()}).catch(()=>{})
      }
    }
    this.id=id
  }
  size(race=false){
   const k=renderScale(race,this.quality);
-  this.lastS=null;this.w=this.el.width=Math.round(innerWidth*k);this.h=this.el.height=Math.round(innerHeight*k)
+  this.lastS=null;this.w=Math.round(innerWidth*k);this.h=Math.round(innerHeight*k);
+  if(this.el.width!==this.w||this.el.height!==this.h){this.el.width=this.w;this.el.height=this.h;this.paintKey=''}
  }
  grid(r){
-   this.quality=1;this.size(true);this.lastS=null;
-   for(const i of [this.id,...r.bots.map(o=>o.id)])if(!this.sprites[i]||(i===this.id&&this.sprites[i].width<1400))this.sprites[i]=carSprite(i,0,false,i===this.id?1400:288)
+   this.preview=null;this.paintKey='';this.garage=null;this.backKey='';this.quality=1;this.size(true);this.lastS=null;
+   for(const i of [this.id,...r.bots.map(o=>o.id)])if(!this.sprites[i]||(i===this.id&&this.sprites[i].width<1400)){this.sprites[i]=carSprite(i,0,false,i===this.id?1400:288);this.upload(this.sprites,i)}
  }
  backdrop(theta,hi){
    const {w,h,c,sky}=this;
@@ -88,10 +129,27 @@ class LiteView {
    c.drawImage(sky,src,416-sy,chunk,sy,0,0,dw,hi+1);
    if(dw<w)c.drawImage(sky,0,416-sy,area-chunk,sy,dw,0,w-dw,hi+1)
  }
- menu(angle=0){
+ menu(angle=0,force=false){
    this.size();let {w,h,c}=this;
+   const width=angle?Math.min(1536,Math.round(w*.71)):Math.min(2640,Math.max(1664,Math.round(w*.72)));
+   const key=this.id+'/'+width+'/'+angle.toFixed(3);
+   this.preview={key,id:this.id,angle,width};
+   const stamp=key+'/'+this.index+'/'+w+'/'+h;
+   if(!force&&this.paintKey===stamp)return;
+   let pic=this.catalog.get(key);
+   if(!pic&&this.worker&&this.poster){
+     this.nextPreview();
+     return
+   }
+   if(!pic){pic=carSprite(this.id,Math.PI+.94-angle,true,width);this.remember(key,pic)}
+   this.poster=pic;this.paintKey=stamp;
    const port=w<h,hh=h*(port?.5:.414);
-   this.backdrop(-1,hh);
+   // The environment is invariant under turntable rotation.
+   if(this.backKey!==this.index+'/'+w+'/'+h){
+   this.backKey=this.index+'/'+w+'/'+h;
+   const c=canvas(w,h);this.garage=c.canvas;this.uploadPending=true;
+   const ctx=this.c;this.c=c;
+   this.backdrop(-1,hh);this.c=ctx;
    c.fillStyle=this.tr.green;c.fillRect(0,hh,w,h);
    for(let i=-1;i<30;i++){
      let y=h*(.12+Math.sin(i*37)*.046);
@@ -102,14 +160,13 @@ class LiteView {
    polygon(c,[0,hh+h*.02,w,hh+h*.02,w,hh+h*.04,0,hh+h*.17],'#fff');
    for(let i=0;i<15;i++)polygon(c,[w*i/15,hh+h*.023,w*(i+1)/15,hh+h*.023,w*(i+1)/15,hh+h*(.15-.12*(i+1)/15),w*i/15,hh+h*(.15-.12*i/15)],i%2?'#ee3040':'#fafafa');
    c.fillStyle=grad(c,0,hh,0,h,'#10151d22','#ffffff1a','#05081274');c.fillRect(0,hh,w,h);
-   if(this.posterId!==this.id||angle!==this.posterAngle){
-     this.poster=carSprite(this.id,Math.PI+.94-angle,true,angle?Math.min(1536,Math.round(this.w*.71)):Math.min(2640,Math.max(1664,Math.round(this.w*.72))));
-     this.posterId=this.id;this.posterAngle=angle
    }
+   if(this.uploadPending){this.uploadPending=false;this.upload(this,'garage')}
+   c.drawImage(this.garage,0,0);
    const sprite=this.poster;
    const bw=Math.min(w*(port?.91:.58),h*1.17),bh=bw*sprite.height/sprite.width,cx=port?w*.5:w*.66,cy=port?h*.56:h*.535;
    c.save();c.translate(cx,cy+bh*.31);c.rotate(-.16);c.scale(1,.16);glow(c,0,0,bw*.63,'#000000fc');glow(c,0,0,bw*.53,'#000000ff');c.restore();
-   c.drawImage(sprite,cx-bw*.5,cy-bh*.5,bw,bh)
+   c.drawImage(sprite,cx-bw*.5,cy-bh*.5,bw,bh);this.nextPreview()
  }
  // Same world coordinates as WebGL. Only visible rows and local precipitation
  // are projected on devices without a GPU context.
@@ -129,7 +186,7 @@ class LiteView {
          const k=p[2]*f.scale,phase=t*f.rate+f.phase,up=Math.max(0,Math.sin(phase)),arms=Math.sin(phase+.35)*.5+.5;
          const x=p[0]+Math.sin(.63*phase)*k*.056,y=p[1]-k*up*f.jump;
          if(y<0)continue;
-         if(k<5.2){c.fillStyle=f.kit;c.fillRect(x-.26*k,y-1.42*k,.5*k,.81*k);c.fillStyle=f.face;c.fillRect(x-.151*k,y-1.73*k,.29*k,.32*k);continue}
+         if(k<9.5||(this.quality<.8&&k<18)){c.fillStyle=f.kit;c.fillRect(x-.26*k,y-1.42*k,.5*k,.81*k);c.fillStyle=f.face;c.fillRect(x-.151*k,y-1.73*k,.29*k,.32*k);continue}
          c.fillStyle='#18202a';c.fillRect(x-.17*k,y-.78*k,.139*k,.75*k);c.fillRect(x+.036*k,y-.78*k,.138*k,.75*k);
          c.fillStyle=f.kit;c.fillRect(x-.226*k,y-1.383*k,k*.452,k*.67);
          if(k>7){
@@ -149,17 +206,24 @@ class LiteView {
  precipitation(c,r,a,point,t,near){
    const {w,h,tr}=this,amount=tr.precip,snow=amount<0;
    if(!amount)return;
-   const rand=randomSource(3861);
+   if(!this.rainSeeds){
+     const rand=randomSource(3861);this.rainSeeds=Array.from({length:2300},(_,i)=>{
+       const size=i<1500?88:28;
+       return [size,.74+.55*rand(),rand()*size,rand()*size,rand()*17]
+     })
+   }
    c.strokeStyle=snow?'#ffffffc5':'#deefff79';c.fillStyle='#e2edffae';
    const lines=[[],[],[]];
 
-    for(let i=0;i<Math.floor(2300*Math.abs(amount)*this.quality);i++){
-      const size=i<1500?88:28,rate=.74+.55*rand(),timer=rate*t;
-      const x=wrap(rand()*size+timer*(snow?1.16:-3.68)-a.x+size/2,size)-size/2+a.x+(snow?.62*Math.sin(timer*2+i):0);
-      const z=wrap(rand()*size+timer*(snow?.74:.91)-a.z+size/2,size)-size/2+a.z;
-      const y=wrap(rand()*17-timer*(snow?2.36:22),17);
+    const stride=this.quality<.53?3:this.quality<.85?2:1;
+    for(let i=0;i<2300;i+=stride){
+      if(amount!==1&&amount!==-1&&i%13>=13*Math.abs(amount))continue;
+      const [size,rate,X,Z,Y]=this.rainSeeds[i],timer=rate*t;
+      const x=wrap(X+timer*(snow?1.16:-3.68)-a.x+size/2,size)-size/2+a.x+(snow?.62*Math.sin(timer*2+i):0);
+      const z=wrap(Z+timer*(snow?.74:.91)-a.z+size/2,size)-size/2+a.z;
+      const y=wrap(Y-timer*(snow?2.36:22),17);
       const dep=(x-a.x)*a.rz-(z-a.z)*a.rx;
-      if((dep<5)!==near||dep<1.6||dep>size*.48)continue;
+      if((near!==null&&(dep<5)!==near)||dep<1.6||dep>size*.48)continue;
       const p=point(x,z,y);
       if(!p||p[0]<-20||p[0]>w+20||p[1]<-32||p[1]>h)continue;
       const seconds=snow?.0035:.012;
@@ -199,22 +263,26 @@ class LiteView {
  drive(r,brake,high){
    const now=r.time||(typeof count==='number'?-count:0);
    const fr=Math.floor(now*30);
-   if(high!=='seat'&&this.lastS===r.s&&this.lastCam===high&&this.lastBrake===brake&&this.prevFrame===fr&&this.lastYaw===r.head&&this.lastFog===r.fogs&&this.lastLight===r.lights&&!r.online)return;
+   if(this.lastS===r.s&&this.lastCam===high&&this.lastBrake===brake&&this.prevFrame===fr&&this.lastYaw===r.head&&this.lastFog===r.fogs&&this.lastLight===r.lights&&!r.online)return;
    this.lastLight=r.lights;
    this.prevFrame=fr;this.lastYaw=r.head;this.lastFog=r.fogs;
    this.lastS=r.s;this.lastCam=high;this.lastBrake=brake;
    const {c,w,h,tr}=this,inside=high==='seat',far=high||w<h,back=inside?0:far?(high?10.6:8.85):6.25,hi=h*(inside?.407:.32);
    const a=tr.at(r.s,r.x),focal=h*(inside?.742:.91),eye=inside?cockpits[r.id][0]:far?3.5:2.3;
    a.rz=Math.sin(r.head);a.rx=Math.cos(r.head);a.x-=back*a.rz;a.z+=back*a.rx;a.yaw=-r.head;
-   this.backdrop(a.yaw,hi);c.fillStyle=tr.green;c.fillRect(0,hi,w,h);
+   const bottom=inside?h*.68:h;
+   if(inside){c.save();c.beginPath();c.rect(0,0,w,bottom);c.clip()}
+   this.backdrop(a.yaw,hi);c.fillStyle=tr.green;c.fillRect(0,hi,w,bottom-hi+1);
    const point=(px,pz,y)=>{
      const dx=px-a.x,dz=pz-a.z,z=dx*a.rz-dz*a.rx;
      if(z<.75)return null;
      return [w/2+focal*(dx*a.rx+dz*a.rz)/z,hi+(eye-y)*focal/z,focal/z]
    };
    const project=(s,x,y)=>{const p=tr.at(s,x);return point(p.x,p.z,y)};
-   const rows=[],bots=r.bots.filter(b=>!b.finish&&!b.dnf).map(o=>({...o,d:wrap(o.s-r.s+back+4,tr.L)-4})).filter(o=>o.d>1).sort((a,b)=>b.d-a.d);
+   const rows=[];
    const farZ=clamp(1.7/tr.fog*(r.fogs?1.74:1),52,190);
+   const bots=r.bots.filter(b=>!b.finish&&!b.dnf).map(o=>({...o,d:raceGap(o,r)+back})).filter(o=>o.d>-.5&&o.d<farZ+5).sort((a,b)=>b.d-a.d);
+
    for(let i=Math.floor((r.s-back+farZ)/3);i>=Math.floor((r.s-back)/3);i--){
      let s=i*3,st=Math.max(s,r.s-back+1),pa=project(st,0,0),pb=project(s+3,0,0);
      if(!pa||!pb)continue;
@@ -222,12 +290,16 @@ class LiteView {
      if(y<v)continue;
      const strip=(p,q,co)=>polygon(c,[x+p*t,y+1,x+q*t,y+1,u+q*g,v,u+p*g,v],co);
      strip(-24,24,i%4<2?tr.green:'#627c40');strip(-7.65,7.65,'#56585e');
-     const parts=y>h*1.1&&v>h?0:Math.min(28,Math.max(1,Math.ceil((y-v)*.063)));
+     const parts=v>bottom?0:Math.min(28,Math.max(1,Math.ceil((y-v)*.059*this.quality)));
      for(let q=0;q<parts;q++){
        const low=q/parts,up=(q+1)/parts;
        const Y=mix(y,v,low),next=mix(y,v,up),center=mix(x,u,(low+up)*.5),T=mix(t,g,low);
-       const src=wrap(i,6),sy=(src+1-up)*this.road.height/6;
-       if(next<h&&t>3)c.drawImage(this.road,0,sy,this.road.width,this.road.height/(6*parts),center-7.66*T,next,15.32*T,Y-next+1)
+       const road=T<110||this.quality<.62?this.mip:this.road;
+       const src=wrap(i,6),sy=(src+1-up)*road.height/6;
+       if(next<bottom&&t>3&&Y-next>.38){
+         const left=center-7.66*T,sw=15.32*T,L=Math.max(left,0),right=Math.min(w,left+sw);
+         if(right>L)c.drawImage(road,(L-left)*road.width/sw,sy,(right-L)*road.width/sw,road.height/(6*parts),L,next,right-L,Y-next+1)
+       }
      }
      if(tr.precip>0)strip(-7.65,7.65,tr.id===6?'#15162ba6':'#22385068');
      for(let d of [-1,1]){
@@ -241,7 +313,21 @@ class LiteView {
      }
      for(let q of tr.patches){
        const gap=wrap(s+1.5-q.s+tr.L/2,tr.L)-tr.L/2;
-       if(Math.abs(gap)<q.l){
+       if(Math.abs(gap)<q.l+(q.kind==='water'?1.5:0)){
+         if(q.kind==='water'){
+           let last;
+           for(let j=0;j<=7;j++){
+             const u=clamp((s+3*j/7-q.s)/q.l,-1,1),[lo,hi]=shore(q,u);
+             const l=project(q.s+u*q.l,lo,.022),r=project(q.s+u*q.l,hi,.022);
+             if(last&&l&&r){
+               const [a,b]=last;
+               polygon(c,[a[0],a[1]+1,b[0],b[1]+1,r[0],r[1],l[0],l[1]],j%3?'#8fbad48f':'#a3c6d788');
+               c.strokeStyle='#c4e6f4a8';c.lineWidth=Math.max(.6,l[2]*.019);c.beginPath();c.moveTo(...a.slice(0,2));c.lineTo(...l.slice(0,2));c.moveTo(...b.slice(0,2));c.lineTo(...r.slice(0,2));c.stroke()
+             }
+             last=l&&r?[l,r]:null
+           }
+           continue
+         }
          const wide=q.w*Math.sqrt(1-(gap/q.l)**2);
          strip(q.x-wide,q.x+wide,q.kind==='mud'?'#6c4832':q.kind==='ice'?'#c2dfe9':'#6090b9');
          strip(q.x-wide*.73,q.x-wide*.65,q.kind==='mud'?'#483325':'#d6ecff')
@@ -258,9 +344,9 @@ class LiteView {
        for(let d of [-1,1])glow(c,p[0]+b*d*.15,p[1]+b*.096,b*.14,'#ff33484c')
      }
      const rand=randomSource(631);c.strokeStyle='#c9ddec6c';c.lineWidth=1;
-     for(let i=0;i<200;i++){
+     for(let i=0;i<200*this.quality;i++){
        const d=rand()*35-5,gap=wrap(Math.floor(r.s/35)*35+d-r.s+5,35)-5,p=project(r.s+gap,rand()*15-7.5,.021);
-       if(!p)continue;
+       if(!p||p[0]<0||p[0]>w||p[1]>bottom)continue;
        const rad=p[2]*.115*wrap(now*3.1+i*.722,1);
        c.beginPath();c.ellipse(p[0],p[1],rad,.17*rad,0,0,tau);c.stroke()
      }
@@ -280,12 +366,19 @@ class LiteView {
        for(let height of [2.4,3.95])polygon(c,[b,y-t*height,b,y-t*(height+.032),e,v-g*(height+.032),e,v-g*height],'#333d4b')
      }
      if(i%100===20)c.drawImage(this.ad,x-12*t,y-8*t,24*t,3*t);
-     for(const o of bots)if(o.d>=s-r.s+back&&o.d<s-r.s+back+3){
+     for(const o of bots)if(o.d>=5&&o.d>=s-r.s+back&&o.d<s-r.s+back+3){
        if(o.d>farZ)continue;const p=project(r.s+o.d-back,o.x,0);if(!p)continue;
        const img=this.sprites[o.id],b=p[2]*2.33;
        c.fillStyle='#111827a0';c.beginPath();c.ellipse(p[0],p[1]+b*.03,b*.55,b*.11,0,0,tau);c.fill();
        c.drawImage(img,p[0]-b/2,p[1]-b*.56,b,b*.64)
      }
+   }
+   // The front of a passing car stays in shot after its centre passes
+   // the camera. Draw near rivals independently of the visible road rows.
+   for(const o of bots)if(o.d<5){
+     const p=project(o.s,o.x,0);if(!p)continue;
+     const b=p[2]*2.33;
+     c.drawImage(this.sprites[o.id],p[0]-b*.5,p[1]-b*.56,b,b*.64)
    }
    if(tr.fog>.008){
      if(tr.id===3||tr.id===4||tr.id===7)for(let j=0;j<14;j++){
@@ -297,12 +390,11 @@ class LiteView {
      c.globalAlpha=clamp(tr.fog*29,0,.91)*(r.fogs?.44:1);c.fillStyle=grad(c,0,hi-h*.14,0,hi+h*.21,tr.haze+'00',tr.haze,tr.haze+'00');c.fillRect(0,hi-h*.14,w,h*.35);c.globalAlpha=1
    }
    if(tr.light<.94){
-      c.fillStyle='rgba(6,14,39,'+(1-tr.light)*.53+')';c.fillRect(0,0,w,h)
+      c.fillStyle='rgba(6,14,39,'+(1-tr.light)*.53+')';c.fillRect(0,0,w,bottom)
    }
-   this.precipitation(c,r,a,point,now,false);
+   this.precipitation(c,r,a,point,now,inside?null:false);
    if(inside){
-     this.precipitation(c,r,a,point,now,true);
-     liteMirrors(this,r,a);return
+     liteMirrors(this,r,a);c.restore();return
    }
    const img=this.sprites[this.id],b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
    c.save();c.translate(w/2,h*.85);c.scale(1,.3);glow(c,0,0,b*.67,'#020409fb');c.restore();

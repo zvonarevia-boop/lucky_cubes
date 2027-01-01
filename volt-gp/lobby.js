@@ -91,6 +91,7 @@ function connectDuel(code,host,pilot){
    q.lastSeq=seq;
    const o=race.bots[0];
    if(o.finish)return;
+   if(Number.isFinite(m.hitAt)&&m.hitAt>0&&m.hitAt<=race.time+.5&&m.hitAt>(o.hitAt||0))o.hitAt=m.hitAt;
    Object.assign(o,{toS:clamp(s,0,race.end),toX:clamp(x,-10.6,10.6),v:clamp(v,0,110),angle:clamp(a,-Math.PI,Math.PI),brake:!!brake,lights:!!lights,fogs:!!fogs,stamp:Date.now()});
    if(finish>0&&s>=race.end-.1){
      o.finish=finish;o.s=race.end;o.v=0;
@@ -214,7 +215,7 @@ function beginDuel(q,at){q.start=at;count=3;state='race';clock=0;updateHud()}
 function broadcastPose(force=false){
  if(!room?.racing||(!force&&Date.now()-(room.sent||0)<55))return;
  room.sent=Date.now();
- send({k:'pose',p:[++room.seq,race.s,race.x,race.v,race.angle,race.finish||0,+(!!held.brake||race.hand),+race.lights,+race.fogs]})
+ send({k:'pose',hitAt:race.hitAt||0,p:[++room.seq,race.s,race.x,race.v,race.angle,race.finish||0,+(!!held.brake||race.hand),+race.lights,+race.fogs]})
 }
 function smoothRemote(dt){
  const o=race.bots[0];
