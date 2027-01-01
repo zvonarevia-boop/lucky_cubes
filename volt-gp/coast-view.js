@@ -116,6 +116,7 @@ function buildCoast(view,r){
  }
  const basics=[],build=[],awnings=[],pines=[];
  const box=(x,y,z,w,h,d,c,rot=0)=>basics.push({x,y,z,w,h,d,c,rot});
+ buildTraps(root,data,box);
  const crossroads=p=>Math.abs(wrap(p.x+1200,240)-120)<17&&Math.abs(wrap(p.z+120,240)-120)<17;
  for(const {ps,width:w,city,name} of data.roads){
    const surface=roadSurface(name);
@@ -330,7 +331,7 @@ function buildCoast(view,r){
      if(k>=1)event.settled=true
    }
  };
- const showTraffic=cityFleet(root),wind=fine?grassWind(root,data,waves,ultra):null;
+ const showTraffic=cityFleet(root),showPeople=buildWalkers(root),wind=fine?grassWind(root,data,waves,ultra):null;
  const {positions,colours}=treeShape(circuits[0],fine?1:0,1);
  const g=new T.BufferGeometry();
  g.setAttribute('position',new T.BufferAttribute(positions,3));
@@ -355,7 +356,7 @@ function buildCoast(view,r){
  let broken=0,tx=-5e4,tz=0,wheel=0,last=0;
  root.userData.update=(r,cam)=>{
    sky.position.copy(cam.position);sky.position.y+=914;waves.value=r.time;
-   showTraffic(r,view);animateFalls(r);wind?.(r);
+   showTraffic(r,view);showPeople(r);animateFalls(r);wind?.(r);
    for(const {axis,j,b} of signalSets)b.material.color.set(lightPhase(r.clock20,axis)===j?[0xff163c,0xffbd18,0x19ff8a][j]:0x242b2f);
    if((r.px-tx)**2+(r.pz-tz)**2>64||broken!==r.fallen.size){
      tx=r.px;tz=r.pz;broken=r.fallen.size;local.count=0;
@@ -485,35 +486,97 @@ function dentMesh(car,o){
    const g=mesh.geometry,p=g.attributes.position;
    if(!panelBase.has(g)){if(!D.some(Boolean))continue;panelBase.set(g,p.array.slice())}
    const src=panelBase.get(g),city=streetSpecs[o.id-20],L=city?.[8]||(o.id===8?2.08:2.44),W=city?.[9]||.87;
-   for(let j=0;j<p.count;j++){
-     const x=src[j*3],y=src[j*3+1],z=src[j*3+2],h=.84+.16*Math.sin(y*18+x*9-z*7);
-     const side=D[x>0?1:3]*easeHill((Math.abs(x)/W-.25)*1.5)*Math.exp(-z*z*.69);
-     const nose=D[z<0?0:2]*easeHill((Math.abs(z)/L-.53)*2.1);
-     p.setXYZ(j,x-Math.sign(x)*side*.24*h,y+.053*(side+nose)*Math.sin(14*z+6*x),z-Math.sign(z)*nose*.326*h)
+   // Rebuild from the pristine panel on every change. Compress metal
+   // along the contact normal and raise two creases around the impact.
+   for(let j=g.userData.bodyStart||0;j<p.count;j++){
+     const x=src[j*3],y=src[j*3+1],z=src[j*3+2],u=Math.abs(x)/W,v=Math.abs(z)/L;
+     const flank=D[x>0?1:3]*easeHill((u-.24)*1.55)*Math.exp(-z*z*1.04);
+     const end=D[z<0?0:2]*easeHill((v-.43)*1.81);
+     const door=.84+.16*Math.cos(z*10+8*y),fold=Math.sin(v*27+u*2.7+.3);
+     const cap=easeHill((y-.18)*2.5),bend=end*cap*(.092+.098*fold+.045*Math.cos(8*x));
+     const side=flank*(.65+.35*Math.sin(5.2*y-1.42));
+     p.setXYZ(j,x-Math.sign(x)*side*.39*door,
+       Math.max(.02,y+bend+side*.109*Math.sin(9*z+4*y)),z-Math.sign(z)*end*L*(.207+.032*fold+.023*Math.cos(x*7)))
    }
-   p.needsUpdate=true;g.computeVertexNormals()
+   p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere()
  }
 }
+// One reusable batch for all nearby moving limbs, one for contact shadows.
+function buildWalkers(root){
+ const capacity=96,parts=new T.InstancedMesh(new T.SphereGeometry(1,9,7),new T.MeshStandardMaterial({roughness:.83}),capacity*24);
+ const shade=new T.InstancedMesh(new T.CircleGeometry(1,15).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0x101626,opacity:.32,transparent:true,depthWrite:false}),capacity);
+ const ob=new T.Object3D(),dir=new T.Vector3(),up=new T.Vector3(0,1,0),tint=new T.Color();
+ parts.name='Pedestrians';parts.frustumCulled=shade.frustumCulled=false;
+ parts.receiveShadow=parts.castShadow=true;parts.setColorAt(0,tint);
+ parts.instanceMatrix.setUsage(T.DynamicDrawUsage);parts.instanceColor.setUsage(T.DynamicDrawUsage);
+ root.add(shade,parts);
+ const limb=(a,b,r,col,d)=>{
+   dir.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const length=dir.length();
+   ob.position.set((a[0]+b[0])*.5,(a[1]+b[1])*.5,(a[2]+b[2])*.5);
+   ob.scale.set(r,length*.5+r*.79,r*d);ob.quaternion.setFromUnitVectors(up,dir.normalize());ob.updateMatrix();
+   parts.setColorAt(parts.count,tint.set(col));parts.setMatrixAt(parts.count++,ob.matrix)
+ };
+ return r=>{
+   parts.count=shade.count=0;
+   for(const p of r.walkers){
+     if(shade.count>=capacity)break;
+     walkerPose(p,limb);
+     ob.position.set(p.x,p.base+.01,p.z);ob.scale.set(.32,1,.28);ob.rotation.set(0,0,0);ob.updateMatrix();
+     shade.setMatrixAt(shade.count++,ob.matrix)
+   }
+   if(parts.count){
+     parts.instanceMatrix.needsUpdate=parts.instanceColor.needsUpdate=shade.instanceMatrix.needsUpdate=true
+   }
+ }
+}
+function buildTraps(root,data,box){
+ const geo=new T.PlaneGeometry(1.16,1.45),mat=new T.MeshBasicMaterial({map:texture(radarSign())});
+ const signs=new T.InstancedMesh(geo,mat,data.cameras.length*2),ob=new T.Object3D();
+ signs.count=0;root.add(signs);
+ for(const a of data.cameras){
+   const {x,z,base,rx,rz,yaw}=a;
+   box(x,base+2.38,z,.122,4.76,.122,0x596573);
+   box(x,base+.34,z,.33,.68,.33,0x343e4c,yaw);
+   box(x,base+4.77,z,.76,.64,.66,0xe5ae2e,yaw);
+   box(x,base+4.48,z,.81,.083,.706,0x212b38,yaw);
+   box(x,base+3.03,z,1.16,1.45,.162,0x1d2534,yaw);
+   for(const d of [-1,1]){
+     box(x-rz*.347*d,base+4.79,z+rx*.347*d,.48,.325,.058,0x141d2a,yaw);
+     box(x-rz*.38*d,base+4.79,z+rx*.38*d,.142,.135,.071,0x5084a9,yaw);
+     ob.position.set(x-rz*.09*d,base+3.03,z+rx*.09*d);
+     ob.rotation.y=-yaw+(d<0?Math.PI:0);ob.updateMatrix();signs.setMatrixAt(signs.count++,ob.matrix)
+   }
+ }
+}
+
 function cityFleet(root){
  const tmp=new T.Object3D(),batches=new Map(),pal=new T.Color(),local=new T.Vector3();
  // Bake each low-detail silhouette once. The entire moving fleet uses a
  // single instanced draw per chassis, with an additional pair for the strobes.
- for(const id of streetIds){
-   const car=makeCar(...cars[id].slice(1,4),id%3,true,id,1,{}),pos=[],norm=[],rgb=[],idx=[];
+ const officers=[],patrolMat=new T.MeshStandardMaterial({vertexColors:true,metalness:.27,roughness:.25});
+ let patrolBody;
+ for(const key of [...streetIds,'police']){
+   const cop=key==='police',id=cop?26:key;
+   const car=makeCar(...(cop?['#172743','#e5efff',26]:cars[id].slice(1,4)),id%3,true,id,1,{}),pos=[],norm=[],rgb=[],idx=[];
+   let bodyStart=-1;
    car.updateMatrixWorld(true);
    car.traverse(o=>{
      if(!o.isMesh||o.material.map)return;
      const g=o.geometry,ps=g.attributes.position,ns=g.attributes.normal,offset=pos.length/3,m=o.material;
+     if(o.parent===car&&bodyStart<0)bodyStart=offset;
      pal.copy(m.color);if(m===car.userData.lamp)pal.set(0xfbffe2);
      if(m===car.userData.brake)pal.set(0xec1c19);
      for(let j=0;j<ps.count;j++){
        local.fromBufferAttribute(ps,j).applyMatrix4(o.matrixWorld);pos.push(local.x,local.y,local.z);
-       norm.push(ns.getX(j),ns.getY(j),ns.getZ(j));rgb.push(pal.r,pal.g,pal.b)
+       norm.push(ns.getX(j),ns.getY(j),ns.getZ(j));
+       if(cop&&m.color.getHex()===0x172743&&Math.abs(local.z)<1.02&&local.y<.98)rgb.push(.86,.91,1);
+       else rgb.push(pal.r,pal.g,pal.b)
      }
      for(const i of g.index.array)idx.push(i+offset)
    });free(car);
    const g=new T.BufferGeometry();g.setIndex(idx);
    for(const [name,arr] of [['position',pos],['normal',norm],['color',rgb]])g.setAttribute(name,new T.Float32BufferAttribute(arr,3));
+   if(cop){g.userData.bodyStart=Math.max(0,bodyStart);patrolBody=g;continue}
    const b=new T.InstancedMesh(g,new T.MeshStandardMaterial({vertexColors:true,metalness:.27,roughness:.36}),16);
    b.count=0;b.frustumCulled=false;b.castShadow=b.receiveShadow=true;root.add(b);batches.set(id,b)
  }
@@ -521,10 +584,25 @@ function cityFleet(root){
    const b=new T.InstancedMesh(new T.BoxGeometry(),mat,size);b.count=0;b.frustumCulled=false;root.add(b);return b
  };
  const red=blocks(new T.MeshBasicMaterial({color:0xff1529}),8),blue=blocks(new T.MeshBasicMaterial({color:0x156fff}),8);
- const doors=blocks(new T.MeshLambertMaterial({color:0xf2f6ff}),16);
+ const coldRed=blocks(new T.MeshStandardMaterial({color:0x972035}),10),coldBlue=blocks(new T.MeshStandardMaterial({color:0x1350ab}),10);
+ function cruiser(index,a){
+   let car=officers[index];
+   if(!car){
+     car=new T.Group();car.name='Patrol';
+     const body=new T.Mesh(index===0?patrolBody:patrolBody.clone(),patrolMat);
+     // A new vehicle must never inherit the first car's previous dent.
+     body.geometry.userData.bodyStart=patrolBody.userData.bodyStart;
+     if(index&&panelBase.has(patrolBody)){
+       body.geometry.attributes.position.array.set(panelBase.get(patrolBody));body.geometry.computeVertexNormals()
+     }
+     body.castShadow=body.receiveShadow=true;car.add(body);root.add(car);officers[index]=car
+   }
+   car.visible=true;car.position.copy(tmp.position);car.rotation.copy(tmp.rotation);
+   dentMesh(car,{id:26,dents:a.dents||[0,0,0,0]})
+ }
  const shade=blocks(new T.MeshBasicMaterial({color:0x101626,transparent:true,opacity:.59,depthWrite:false}),68);
  const stop=blocks(new T.MeshBasicMaterial({color:0xff1616}),136);
- const lightMeshes=[red,blue,doors,shade,stop];
+ const lightMeshes=[red,blue,coldRed,coldBlue,shade,stop];
  const block=(b,o,x,y,z,w,h,d)=>{
    const sn=Math.sin(o.head),cs=Math.cos(o.head),X=o.px+x*cs-z*sn,Z=o.pz+x*sn+z*cs;
    tmp.position.set(X,altitude(X,Z)+y,Z);tmp.scale.set(w,h,d);
@@ -532,6 +610,7 @@ function cityFleet(root){
  };
  return (r,v)=>{
    for(const b of batches.values())b.count=0;
+   let n=0;for(const car of officers)car.visible=false;
    for(const b of lightMeshes)b.count=0;
    const dist=v.detail===2?1080:v.detail?745:474;
    for(const list of [r.traffic,r.cops,r.foreign])for(const a of list){
@@ -540,12 +619,12 @@ function cityFleet(root){
      if(!b||b.count>=b.instanceMatrix.count)continue;
      tmp.position.set(x,altitude(x,z)+.012,z);tmp.scale.setScalar(1);
      tmp.rotation.set(Math.atan((altitude(x+sn,z-cs)-altitude(x-sn,z+cs))*.5),-a.head,Math.atan((altitude(x+cs,z+sn)-altitude(x-cs,z-sn))*.5),'YXZ');
-     tmp.updateMatrix();b.setMatrixAt(b.count++,tmp.matrix);
+     tmp.updateMatrix();
+     if(a.law||a.watch)cruiser(n++,a);else b.setMatrixAt(b.count++,tmp.matrix);
      block(shade,a,0,.042,0,1.87,.012,s[8]*1.76);
-     if(a.brake)for(const d of [-1,1])block(stop,a,d*.57,s[10]*.78,s[8]+.06,.39,.066,.044);
-     if(a.law){
-       block(red,a,-.24,1.523,0,.48,.116,.22);block(blue,a,.24,1.523,0,.48,.116,.22);
-       for(const d of [-1,1])block(doors,a,.951*d,.615,0,.021,.52,1.78)
+     if(a.brake&&!a.dents?.[2])for(const d of [-1,1])block(stop,a,d*.57,s[10]*.78,s[8]+.06,.39,.066,.044);
+     if(a.law||a.watch){
+       block(a.law?red:coldRed,a,-.24,s[11]+.066,0,.48,.116,.22);block(a.law?blue:coldBlue,a,.24,s[11]+.066,0,.48,.116,.22)
      }
    }
    const blink=Math.floor(r.time*7)%2;

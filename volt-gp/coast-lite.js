@@ -82,6 +82,15 @@ function coastLite(v,r,brake,high){
        }
      }
    }
+   for(const a of data.crossings){
+     const depth=dep(a.x,a.z);
+     if(depth<1||depth>192||Math.abs((a.x-x)*cs+(a.z-z)*sn)>depth*maxSlope+19)continue;
+     const Q=(u,v)=>at(a.x+a.rx*u+a.rz*v,a.z+a.rz*u-a.rx*v,.025);
+     for(let u=-a.w+1;u<a.w-1;u+=1.2){
+       const rect=[Q(u,-2.8),Q(u+.62,-2.8),Q(u+.62,2.8),Q(u,2.8)];
+       if(rect.every(p=>p[3]>.48))quad(...rect,'#e1e2dacc')
+     }
+   }
    for(const [,X,Z,W] of driftLots)if(Math.hypot(x-X,z-Z)<390){
      for(const d of [-1,1])for(const rad of [21,29,30.6,38]){
        let prev;
@@ -122,6 +131,8 @@ function coastLite(v,r,brake,high){
      if(d< -size||d>range||Math.abs((b.x-x)*cs+(b.z-z)*sn)>Math.max(1,d)*maxSlope+size)return;
      items.push({b,d,kind})
    };
+   for(const p of r.walkers)queue(p,11,.8);
+   for(const a of data.cameras)queue(a,12,1);
    for(const b of data.houses)queue(b,0,52);
    const radius=Math.ceil(range/160)+1;
    for(let i=-radius;i<=radius;i++)for(let j=-radius;j<=radius;j++){
@@ -142,6 +153,31 @@ function coastLite(v,r,brake,high){
      const p=at(b.x,b.z,b.base??altitude(b.x,b.z)),[X,Y,k]=p;
      if(d<.4&&kind!==0)continue;
      c.globalAlpha=clamp(1-(d/range)**1.86,.12,1);
+     if(kind===11){
+       if(d<.72)continue;
+       c.save();c.fillStyle='#11172178';c.beginPath();c.ellipse(X,Y,k*.32,k*.084,0,0,tau);c.fill();
+       c.lineCap='round';
+       const segments=[];
+       walkerPose(b,(a,t,rad,col)=>{
+         const l=at(a[0],a[2],a[1]),m=at(t[0],t[2],t[1]);
+         segments.push([l,m,rad,col])
+       });
+       // Sort limbs along the view ray for the mirrors and rear views.
+       segments.sort((a,b)=>b[0][3]+b[1][3]-a[0][3]-a[1][3]);
+       for(const [a,t,rad,col] of segments){
+         c.strokeStyle=col;c.lineWidth=Math.max(.82,(a[2]+t[2])*rad);
+         c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(t[0],t[1]);c.stroke()
+       }
+       c.restore();continue
+     }
+     if(kind===12){
+       c.fillStyle='#394452';c.fillRect(X-k*.083,Y-4.9*k,.166*k,4.9*k);
+       c.fillStyle='#f6ae33';c.fillRect(X-.38*k,Y-5.06*k,k*.76,k*.63);
+       c.fillStyle='#111b2b';c.fillRect(X-.264*k,Y-4.99*k,k*.528,k*.365);
+       c.fillStyle='#6395bd';c.fillRect(X-.077*k,Y-4.89*k,k*.154,k*.149);
+       const width=k*1.16*Math.max(.2,Math.abs(Math.cos(yaw-b.yaw)));
+       c.drawImage(v.sign21??=radarSign(),X-width*.5,Y-3.77*k,width,k*1.45);continue
+     }
      if(kind===8){if(d>1.3)liteVehicle(c,b.auto,at,x,z,r.time);continue}
      if(kind===9){
        const ax=b.x+b.dx,az=b.z+b.dz,q=at(ax,az,altitude(ax,az));
@@ -246,7 +282,11 @@ function coastLite(v,r,brake,high){
  liteGlow(c,w/2,h*.839,b,v.parts);
  c.save();c.translate(w/2,h*.85);c.transform(1,0,-r.slip*.69,1,0,0);
  if(r.sunk)c.translate(0,bh*Math.min(1,(r.time+3-r.sunk)*.72));
- liteDent(c,img,b,bh,r.dents);paintLayer(c,img,r.time,-b/2,-bh,b,bh);
+ liteDent(c,img,b,bh,r.dents);
+ const film=filmLayers.get(img);
+ if(film){
+   c.save();c.globalAlpha*=.5+.5*Math.sin(r.time*.83);liteDent(c,film,b,bh,r.dents);c.restore()
+ }
  drawExhaust(c,v.outlets.hero,-b/2,-bh,b,bh,r,r.time);c.restore();
  if(r.sliding||(r.dirt||r.surface)&&r.v>5)for(let j=0;j<14;j++){
    const k=wrap(j*.271+r.time*1.8,1);
@@ -277,14 +317,25 @@ function liteVehicle(c,a,at,x,z,time){
  const m=streetSpecs[a.id-20],L=m[8],W=m[9],B=m[10],H=m[11];
  const sn=Math.sin(a.head),cs=Math.cos(a.head),e=altitude(a.px,a.pz);
  const side=(x-a.px)*cs+(z-a.pz)*sn>0?1:-1,end=(x-a.px)*sn-(z-a.pz)*cs>0?-1:1;
- const P=(u,y,v)=>at(a.px+cs*u-sn*v,a.pz+sn*u+cs*v,e+y);
+ const police=a.law||a.watch;
+ const P=(u,y,v)=>{
+   if(a.dents){
+     const end=a.dents[v<0?0:2]*easeHill((Math.abs(v)/L-.44)*1.84);
+     const door=a.dents[u>0?1:3]*Math.exp(-v*v);
+     v*=1-.229*end;u*=1-door*.36;y+=end*.16*Math.cos(u*6)+door*.1
+   }
+   return at(a.px+cs*u-sn*v,a.pz+sn*u+cs*v,e+y)
+ };
  function face(col,...p){polygon(c,p.flatMap(u=>u.slice(0,2)),col)}
- const color=a.law?'#132842':m[2],body=a.law?'#c3d6e5':color;
+ const color=police?'#132842':m[2],body=police?'#c3d6e5':color;
  const p=P(0,0,0);
  c.fillStyle='#06132291';c.beginPath();c.ellipse(p[0],p[1],1.53*p[2],.239*p[2],0,0,tau);c.fill();
  const s=side*W,l=end*L,wind=-1.05,roof=m[13],A=H-.028;
  face(color,P(-W,B,l),P(W,B,l),P(W,B,-l),P(-W,B,-l));
- face(body,P(s,.173,l),P(s,B,l),P(s,B,-l),P(s,.173,-l));
+ for(const d of [1,-1]){
+   face(body,P(s,.173,l*d),P(s,B,l*d),P(s,B,0),P(s,.173,0));
+   if(police)face('#255ba9',P(s,.52,l*d),P(s,.642,l*d),P(s,.642,0),P(s,.52,0))
+ }
  face('#11293c',P(s*.98,B,wind),P(s*.8,A,-.33),P(s*.8,A,roof),P(s*.98,B,Math.min(L,roof+.66)));
  const front=end<0?wind:Math.min(L,roof+.66),top=end<0?-.33:roof;
  face('#284456',P(-W*.98,B,front),P(-W*.8,A,top),P(W*.8,A,top),P(W*.98,B,front));
@@ -295,20 +346,42 @@ function liteVehicle(c,a,at,x,z,time){
    face(end>0?a.brake?'#ff3e1a':'#ae2133':'#ffffde',P(W*.47*d,B*.69,l),P(W*.47*d,B*.821,l),P(W*.924*d,B*.849,l),P(W*.924*d,B*.706,l));
    const u=P(s,.32,d*m[12]);c.fillStyle='#10161d';c.beginPath();c.ellipse(u[0],u[1],.264*u[2],.362*u[2],0,0,tau);c.fill();
    c.fillStyle='#77818b';c.beginPath();c.arc(u[0],u[1],.131*u[2],0,tau);c.fill();
-   if(a.law){
+   if(police){
      const b=P(d*.245,H+.053,0),q=b[2],lit=(Math.floor(time*7)%2?1:-1)===d;
      c.fillStyle=d<0?'#ff1635':'#339cff';c.fillRect(b[0]-q*.23,b[1]-.12*q,.46*q,.155*q);
-     if(lit)glow(c,b[0],b[1],q*.7,d<0?'#ff2849ba':'#1f87ffca')
+     if(lit&&a.law)glow(c,b[0],b[1],q*.7,d<0?'#ff2849ba':'#1f87ffca')
    }
  }
 }
+// Cache the folded silhouette between contacts. The wheel edges stay
+// grounded while the bumper and the boot collapse towards the cabin.
+const foldedBody=new WeakMap();
 function liteDent(c,img,b,h,D){
  if(!D?.some(Boolean)){c.drawImage(img,-b/2,-h,b,h);return}
- const [front,right,rear,left]=D;
- for(let j=0;j<52;j++){
-   const shift=u=>u+(left*Math.exp(-u*12)-right*Math.exp((u-1)*12))*.094;
-   const u=j/52,v=(j+1)/52,d=(u-.5)*2;
-   const y=rear*.127*Math.exp(-d*d*3)+.072*(d>0?right:left)*d*d;
-   c.drawImage(img,img.width*u,0,img.width/52,img.height,b*(shift(u)-.5),-h*(1-front*.052),b*(shift(v)-shift(u))+1,h*(1-y-front*.052))
+ const hash=D.join('/');
+ let cached=foldedBody.get(img);
+ if(cached?.hash!==hash){
+   const [front,right,rear,left]=D,w=img.width,hi=img.height,layer=canvas(w,hi);
+   for(let j=0;j<w;j+=2){
+     const u=j/w,t=(u-.5)*2,side=t>0?right:left;
+     const fold=.5+.5*Math.sin(19*t+2*Math.sin(11*t));
+     const hit=side*Math.pow(Math.abs(t),3),trunk=rear*Math.exp(-t*t*3);
+     const dent=hit*(.093+.021*fold),x=j-Math.sign(t)*w*dent;
+     const top=hi*(front*.119*(1-.65*t*t)+.079*dent+.026*trunk*fold);
+     const bottom=hi*(1-trunk*(.185+fold*.031)-hit*.049);
+     layer.drawImage(img,j,0,2,hi,x,top,2.9,bottom-top);
+   }
+   layer.globalCompositeOperation='source-atop';
+   const mark=(x,y,k,q)=>{
+     if(!k)return;
+     layer.save();layer.translate(x*w,y*hi);layer.scale(w*q,hi*.27);
+     layer.globalAlpha=k;
+     const shade=layer.createRadialGradient(0,0,.03,0,0,1);
+     shade.addColorStop(0,'#000713a1');shade.addColorStop(.53,'#0c182b59');shade.addColorStop(.78,'#f3ffff24');shade.addColorStop(1,'#0c172800');
+     layer.fillStyle=shade;layer.fillRect(-1,-1,2,2);layer.restore()
+   };
+   mark(.5,.662,rear,.27);mark(.159,.523,left,.155);mark(.841,.523,right,.155);mark(.5,.213,front,.18);
+   cached={hash,image:layer.canvas};foldedBody.set(img,cached)
  }
+ c.drawImage(cached.image,-b/2,-h,b,h)
 }
