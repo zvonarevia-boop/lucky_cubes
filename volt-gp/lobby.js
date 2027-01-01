@@ -1,0 +1,216 @@
+'use strict';
+// WebRTC transports game data between the two browsers. Same-origin tabs
+// can use BroadcastChannel without depending on an external signalling server.
+let room=null;
+const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+const cleanName=s=>String(s||'').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,16);
+const invitation=()=>/^#duel=([0-9a-f]{32})$/.exec(location.hash)?.[1];
+function clearLink(){if(invitation())history.replaceState(null,'',location.pathname+location.search)}
+function setStatus(msg){if($('connection'))$('connection').textContent=msg}
+function send(m){room?.channel?.send(m)}
+function ping(){
+ if(!room?.channel)return;
+ send({k:'ping',t:Date.now()})
+}
+function shutdown(notify=true){
+ const q=room;if(!q)return;
+ if(notify)send({k:'leave'});
+ room=null;clearInterval(q.timer);clearTimeout(q.deadline);clearTimeout(q.dial);
+ q.bus?.close();q.connection?.close();q.peer?.destroy()
+}
+function disconnected(q,msg='Соперник вышел'){
+ if(room!==q)return;
+ shutdown(false);
+ if(race?.online&&['race','waiting','finish'].includes(state)){
+   const other=race.bots[0];
+   if(!other.finish)other.dnf=true;
+   if(state==='waiting'){showMenu();return}
+   if(state==='finish'){updateResults();return}
+   if($('peerName'))$('peerName').textContent=msg;
+ }else if(dialog==='duel'){
+   setStatus(msg);$('joinBtn').hidden=true;$('retry').hidden=false
+ }
+}
+function connectDuel(code,host,pilot){
+ const q=room={host,code,pilot,session:token(),ready:false,seen:Date.now(),offset:0,rtt:Infinity,seq:0,lastSeq:-1};
+ const active=()=>room===q;
+ const fail=msg=>{
+   if(!active()||q.channel)return;
+   setStatus(msg);if($('retry'))$('retry').hidden=false
+ };
+ const unlock=msg=>{
+   if(!active()||q.channel)return;
+   setStatus(msg);
+   if(host&&$('inviteBox'))$('inviteBox').hidden=false
+ };
+ function attach(channel){
+   if(!active()||q.channel)return false;
+   q.channel=channel;q.seen=Date.now();clearTimeout(q.deadline);clearTimeout(q.dial);
+   if(channel.local){q.peer?.destroy();q.peer=null}
+   setStatus('Соединение установлено');if($('retry'))$('retry').hidden=true;
+   send({k:'hello',pilot:q.pilot});ping();return true
+ }
+ function receive(m){
+   if(!active()||!m||typeof m!=='object')return;
+   q.seen=Date.now();
+   if(m.k==='ping'){send({k:'pong',t:m.t,server:Date.now()});return}
+   if(m.k==='pong'&&Number.isFinite(m.server)){
+     const diff=Date.now()-m.t;
+     if(diff>=0&&diff<q.rtt&&!q.racing){q.rtt=diff;q.offset=m.server+diff/2-Date.now()}
+     return
+   }
+   if(m.k==='leave'||m.k==='busy'){disconnected(q,m.k==='busy'?'В лобби уже два пилота':'Соперник вышел');return}
+   if(m.k==='hello'&&!q.remote){
+     const x=m.pilot;
+     if(!x||!selectable.includes(x.id))return;
+     q.remote={name:cleanName(x.name)||'Пилот',id:x.id};
+     if(!host){
+       if(!Number.isInteger(x.track)||!circuits[x.track]||![2,3,4,5].includes(x.laps))return;
+       q.pilot.track=x.track;q.pilot.laps=x.laps
+     }
+     send({k:'hello',pilot:q.pilot});
+     showPair();ping();return
+   }
+   if(!q.remote)return;
+   if(m.k==='ready'&&host&&!q.racing){q.ready=true;showPair();return}
+   if(m.k==='prepare'&&!host&&q.ready&&!q.racing){
+     warmup(q);send({k:'loaded'});return
+   }
+   if(m.k==='loaded'&&host&&q.racing&&state==='waiting'){
+     const at=Date.now()+3800;
+     send({k:'go',at,offset:q.offset});beginDuel(q,at);return
+   }
+   if(m.k==='go'&&!host&&state==='waiting'&&Number.isFinite(m.at)){
+     const skew=q.rtt<Infinity?q.offset:-(m.offset||0);
+     const at=m.at-skew;beginDuel(q,Math.abs(at-Date.now())<6000?at:Date.now()+3500);return
+   }
+   if(!q.racing||!race?.online||m.k!=='pose'||!Array.isArray(m.p)||!m.p.every(Number.isFinite)||m.p.length!==9)return;
+   const [seq,s,x,v,a,finish,brake,lights,fogs]=m.p;
+   if(seq<=q.lastSeq)return;
+   q.lastSeq=seq;
+   const o=race.bots[0];
+   if(o.finish)return;
+   Object.assign(o,{toS:clamp(s,0,race.end),toX:clamp(x,-10.6,10.6),v:clamp(v,0,110),angle:clamp(a,-Math.PI,Math.PI),brake:!!brake,lights:!!lights,fogs:!!fogs,stamp:Date.now()});
+   if(finish>0&&s>=race.end-.1){
+     o.finish=finish;o.s=race.end;o.v=0;
+     if(state==='finish')updateResults()
+   }
+ }
+ q.timer=setInterval(()=>{
+   if(!active())return;
+   if(!q.channel){if(!host)q.bus?.postMessage({from:q.session,open:true});return}
+   if(Date.now()-q.seen>20000){disconnected(q,'Соединение потеряно');return}
+   ping();if(!q.remote)send({k:'hello',pilot:q.pilot})
+ },1600);
+ if(typeof BroadcastChannel!=='undefined'){
+   q.bus=new BroadcastChannel('voltduel-'+code);
+   q.bus.onmessage=({data:d})=>{
+     if(!active()||!d||d.from===q.session||d.to&&d.to!==q.session)return;
+     const local={local:true,send:m=>q.bus.postMessage({from:q.session,to:d.from,m})};
+     if(host&&d.open){
+       if(q.channel&&q.localId!==d.from){local.send({k:'busy'});return}
+       q.localId=d.from;q.bus.postMessage({from:q.session,to:d.from,accept:true});attach(local)
+     }else if(!host&&d.accept&&!q.channel){q.localId=d.from;attach(local)}
+     else if(q.channel?.local&&q.localId===d.from&&d.m)receive(d.m);
+     else if(d.m?.k==='busy'&&!q.channel)receive(d.m)
+   };
+   if(!host)q.bus.postMessage({from:q.session,open:true})
+ }
+ function bind(con){
+   con.on('open',()=>{
+     if(!active())return con.close();
+     if(!attach({send:m=>{if(con.open)try{con.send(m)}catch{}}})){
+       con.send({k:'busy'});setTimeout(()=>con.close(),450);return
+     }
+     q.connection=con
+   });
+   con.on('data',m=>{if(q.connection===con)receive(m)});
+   con.on('close',()=>{if(q.connection===con)disconnected(q)});
+   con.on('error',()=>{if(q.connection===con)disconnected(q,'Связь прервалась');else fail('Не удалось соединиться. Проверьте сеть и повторите.')})
+ }
+ function dial(){
+   if(!active()||q.channel)return;
+   const target='volt-gp-'+code;
+   q.deadline=setTimeout(()=>fail('Нет связи. Проверьте интернет или создайте новое лобби.'),22000);
+   try{
+     const peer=q.peer=new Peer(host?target:'volt-pilot-'+q.session,{secure:true,debug:0});
+     peer.on('open',()=>{
+       if(!active()||q.channel)return;
+       clearTimeout(q.deadline);
+       if(host)unlock('Лобби открыто. Отправьте ссылку другу.');
+       else{
+         setStatus('Соединяемся с организатором…');
+         q.deadline=setTimeout(()=>fail('Нет ответа. Проверьте, что лобби открыто. Если сеть блокирует WebRTC, смените сеть.'),22000);
+         bind(peer.connect(target,{serialization:'json',reliable:true}))
+       }
+     });
+     peer.on('connection',con=>{if(host)bind(con);else con.close()});
+     peer.on('disconnected',()=>{if(!q.channel)fail('Нет связи с сервером лобби. Попробуйте снова.')});
+     peer.on('error',e=>{
+       if(e.type==='peer-unavailable')fail('Лобби не найдено. Попросите друга открыть новую комнату.');
+       else if(e.type!=='webrtc'||!host)fail('Сервер лобби недоступен. Проверьте сеть и повторите.')
+     })
+   }catch{fail('Соединение WebRTC недоступно в этом браузере.')}
+ }
+ if(host){$('inviteBox').hidden=false;dial()}else q.dial=setTimeout(dial,650)
+}
+function duelScreen(code=invitation()){
+ if(state!=='menu')return;
+ const host=!code,link=code||token();
+ let id=profile.car,manual=profile.manual;
+ const html='<p>'+(host?circuits[profile.track].name+' · '+lapLabel(profile.laps)+' · 1 на 1':'Друг приглашает вас на гонку. Выберите машину и войдите в лобби.')+'</p>'+
+ '<div class="form"><label>Позывной<input id="nickname" autocomplete="off" maxlength="16" placeholder="Пилот" /></label><label>Машина<select id="duelCar">'+profile.own.map(i=>'<option value="'+i+'">'+cars[i][0]+'</option>').join('')+'</select></label><label>Коробка передач<select id="duelShift"><option>Автомат</option><option>Ручная</option></select></label></div>'+
+ '<div id="inviteBox" hidden><div class="invite"><input id="url" readonly aria-label="Ссылка на лобби"/><button id="copy">Копировать</button></div></div><div id="pair"></div><p id="connection">Соединение через WebRTC. Не закрывайте вкладку. Делитесь ссылкой только с другом.</p><button class="secondary" id="retry" hidden>Повторить подключение</button>';
+ openDialog('duel',host?'Лобби':'Приглашение',html,[[host?'Создать лобби':'Войти в лобби',enter],['Назад',()=>{shutdown();clearLink();closeDialog()}]]);
+ const btn=$('dialog').querySelector('.primary');btn.id='joinBtn';
+ $('nickname').value=profile.nick||'';$('duelCar').value=id;$('duelShift').selectedIndex=Number(manual);
+ $('url').value=location.origin+location.pathname+'#duel='+link;
+ $('copy').onclick=async()=>{
+   try{await navigator.clipboard.writeText($('url').value);$('copy').textContent='Готово ✓'}
+   catch{$('url').focus();$('url').select();setStatus('Скопируйте выделенную ссылку и отправьте другу.')}
+ };
+ $('retry').onclick=()=>{shutdown();duelScreen(code)};
+ function enter(){
+   if(room)return;
+   audioInit();profile.nick=cleanName($('nickname').value);save();
+   const name=profile.nick||(host?'Пилот 1':'Пилот 2');
+   id=+$('duelCar').value;manual=!!$('duelShift').selectedIndex;
+   $('dialog').querySelector('.form').hidden=true;btn.hidden=true;
+   setStatus('Подключение…');
+   connectDuel(link,host,{name,id,manual,track:profile.track,laps:profile.laps})
+ }
+}
+function showPair(){
+ const q=room,b=$('joinBtn');if(!q||!b)return;
+ $('inviteBox').hidden=true;$('retry').hidden=true;
+ $('pair').replaceChildren();
+ for(const [p,me] of [[q.pilot,true],[q.remote,false]]){
+   const el=document.createElement('div');el.className='rank';el.textContent=p.name+(me?' · вы':'');
+   let v=document.createElement('b');v.textContent=cars[p.id][0];el.append(v);$('pair').append(el)
+ }
+ setStatus(circuits[q.pilot.track].name+' · '+lapLabel(q.pilot.laps)+' · '+(q.host?(q.ready?'Соперник готов':'Ждём готовности друга'):(q.ready?'Ждём старта':'Соединение установлено')));
+ b.hidden=false;b.disabled=q.host?!q.ready:q.ready;
+ b.textContent=q.host?'Общий старт':q.ready?'Готов ✓':'Готов к старту';
+ b.onclick=()=>{
+   if(q.host){send({k:'prepare'});warmup(q)}
+   else{q.ready=true;send({k:'ready'});showPair();ping()}
+ }
+}
+function warmup(q){
+ q.racing=true;clearLink();
+ launch(new Race(q.pilot.track,q.pilot.id,q.pilot.manual,q.pilot.laps,q.remote,q.host),true);
+ $('signal').textContent='';$('hint').textContent='Готовим общий старт…';
+}
+function beginDuel(q,at){q.start=at;count=3;state='race';clock=0;updateHud()}
+function broadcastPose(force=false){
+ if(!room?.racing||(!force&&Date.now()-(room.sent||0)<55))return;
+ room.sent=Date.now();
+ send({k:'pose',p:[++room.seq,race.s,race.x,race.v,race.angle,race.finish||0,+(!!held.brake||race.hand),+race.lights,+race.fogs]})
+}
+function smoothRemote(dt){
+ const o=race.bots[0];
+ if(o.finish||o.dnf||!o.stamp)return;
+ const t=1-Math.exp(-dt*17);
+ o.s=mix(o.s,Math.min(race.end-.01,o.toS+clamp((Date.now()-o.stamp)/1000+.035,0,.15)*o.v),t);
+ o.x=mix(o.x,o.toX,t)
+}

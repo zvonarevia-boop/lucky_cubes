@@ -2,7 +2,7 @@
 // WebGL-free renderer. Rasterize the same car meshes to reusable sprites with
 // a depth buffer and interpolated vertex lighting, then project the circuit.
 function carSprite(id,angle,front,width){
- const car=makeCar(...cars[id].slice(1,4),id%3,width<300);
+ const car=makeCar(...cars[id].slice(1,4),id%3,width<300,id);
  const camera=new T.PerspectiveCamera(front?27:38,1,.05,30);
  const radius=front?8:6.25;
  camera.position.set(Math.sin(angle)*radius,front?2.02:2.3,Math.cos(angle)*radius);
@@ -54,7 +54,7 @@ class LiteView {
    if(i!==this.index){this.tr=circuits[i];this.index=i;
      const sky=canvas(3072,416),tree=canvas(144,216);
      sky.drawImage(panorama(i),0,0,6144,832,0,0,3072,416);this.sky=sky.canvas;
-     tree.drawImage(nature(i),0,0,144,216);this.tree=tree.canvas;
+     tree.drawImage(nature(this.tr.biome),0,0,144,216);this.tree=tree.canvas;
      this.ad=branding();
      if(typeof createImageBitmap==='function')for(const k of ['sky','tree','ad']){
        const original=this[k];
@@ -99,18 +99,22 @@ class LiteView {
    c.drawImage(sprite,cx-bw*.5,cy-bh*.5,bw,bh)
  }
  drive(r,brake,high){
-   if(this.lastS===r.s&&this.lastCam===high&&this.lastBrake===brake)return;
+   const fr=crowdFrame(r.time);
+   if(this.lastS===r.s&&this.lastCam===high&&this.lastBrake===brake&&this.prevFrame===fr&&this.lastYaw===r.head&&this.lastFog===r.fogs)return;
+   this.prevFrame=fr;this.lastYaw=r.head;this.lastFog=r.fogs;
    this.lastS=r.s;this.lastCam=high;this.lastBrake=brake;
    const {c,w,h,tr}=this,far=high||w<h,back=far?(high?10.6:8.85):6.25,hi=h*.32;
-   const a=tr.at(r.s-back,r.x),focal=h*.91,eye=far?3.5:2.3;
+   const a=tr.at(r.s,r.x),focal=h*.91,eye=far?3.5:2.3;
+   a.rz=Math.sin(r.head);a.rx=Math.cos(r.head);a.x-=back*a.rz;a.z+=back*a.rx;a.yaw=-r.head;
    this.backdrop(a.yaw,hi);c.fillStyle=tr.green;c.fillRect(0,hi,w,h);
    const project=(s,x,y)=>{
      const p=tr.at(s,x),dx=p.x-a.x,dz=p.z-a.z,z=dx*a.rz-dz*a.rx;
      if(z<.75)return null;
      return [w/2+focal*(dx*a.rx+dz*a.rz)/z,hi+(eye-y)*focal/z,focal/z]
    };
-   const rows=[],bots=r.bots.map(o=>({...o,d:wrap(o.s-r.s+back+4,tr.L)-4})).filter(o=>o.d>1).sort((a,b)=>b.d-a.d);
-   for(let i=Math.floor((r.s-back+190)/3);i>=Math.floor((r.s-back)/3);i--){
+   const rows=[],bots=r.bots.filter(b=>!b.finish&&!b.dnf).map(o=>({...o,d:wrap(o.s-r.s+back+4,tr.L)-4})).filter(o=>o.d>1).sort((a,b)=>b.d-a.d);
+   const farZ=clamp(1.7/tr.fog*(r.fogs?1.74:1),52,190);
+   for(let i=Math.floor((r.s-back+farZ)/3);i>=Math.floor((r.s-back)/3);i--){
      let s=i*3,st=Math.max(s,r.s-back+1),pa=project(st,0,0),pb=project(s+3,0,0);
      if(!pa||!pb)continue;
      const [x,y,t]=pa,[u,v,g]=pb;
@@ -126,6 +130,15 @@ class LiteView {
        if(start<r.s-back+1||!project(start,j*.5,0)||!project(start+.5,j*.5,0)||!project(start,(j+1)*.5,0)||!project(start+.5,(j+1)*.5,0))continue;
        polygon(c,[...project(start,j*.5,0).slice(0,2),...project(start,(j+1)*.5,0).slice(0,2),...project(start+.5,(j+1)*.5,0).slice(0,2),...project(start+.5,j*.5,0).slice(0,2)],(j+q)%2?'#fff':'#111')
      }
+     for(let q of tr.patches){
+       const gap=wrap(s+1.5-q.s+tr.L/2,tr.L)-tr.L/2;
+       if(Math.abs(gap)<q.l){
+         const wide=q.w*Math.sqrt(1-(gap/q.l)**2);
+         strip(q.x-wide,q.x+wide,q.kind==='mud'?'#6c4832':q.kind==='ice'?'#c2dfe9':'#6090b9');
+         strip(q.x-wide*.73,q.x-wide*.65,q.kind==='mud'?'#483325':'#d6ecff')
+       }
+     }
+     
      rows.push([i,x,y,t,u,v,g,s])
    }
    for(const [i,x,y,t,u,v,g,s] of rows){
@@ -135,6 +148,10 @@ class LiteView {
          if(tx<w&&tx+7*t>0)c.drawImage(this.tree,tx,y-size*t,7*t,size*t)
        }
        const b=x+11.8*t*d,e=u+11.8*g*d;
+       if(d===-1&&wrap(s+70,tr.L)<224&&Math.abs(b-w/2)<w*.94){
+         c.drawImage(spectators()[fr],0,0,1024,256,b-12*t,y-6*t,12*t+1,6*t);
+         c.fillStyle='#383e52';c.fillRect(b-12*t,y-6.3*t,12*t+2,.36*t)
+       }
        polygon(c,[b,y,b,y-t,e,v-g,e,v],'#596376');
        polygon(c,[b,y-t,b,y-.87*t,e,v-.87*g,e,v-g],'#e8e8ec');
        if(i%2===0){c.fillStyle='#283445';c.fillRect(b,y-t*4,t*.08,3*t)}
@@ -147,9 +164,12 @@ class LiteView {
        c.drawImage(img,p[0]-b/2,p[1]-b*.56,b,b*.64)
      }
    }
+   if(tr.fog>.008){
+     c.globalAlpha=clamp(tr.fog*29,0,.91)*(r.fogs?.44:1);c.fillStyle=grad(c,0,hi-h*.14,0,hi+h*.21,tr.haze+'00',tr.haze,tr.haze+'00');c.fillRect(0,hi-h*.14,w,h*.35);c.globalAlpha=1
+   }
    const img=this.sprites[this.id],b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
    c.save();c.translate(w/2,h*.85);c.scale(1,.3);glow(c,0,0,b*.67,'#020409fb');c.restore();
    c.drawImage(img,(w-b)/2,h*.85-bh,b,bh);
-   if(brake&&r.v>0)glow(c,w/2,h*.85-bh*.15,b*.1,'#ff2600fa')
+   if((brake||r.hand)&&r.v>0)glow(c,w/2,h*.85-bh*.15,b*.1,'#ff2600fa')
  }
 }

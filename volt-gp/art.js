@@ -9,7 +9,7 @@ function glow(c,x,y,r,color){
 }
 function panorama(index,thumb=false){
  const tr=circuits[index],rand=randomSource(4814+index),w=thumb?768:6144,h=1024,c=canvas(w,h);
- const dusk=index===1,fuji=index===2;
+ const dusk=tr.biome===1,fuji=tr.biome===2;
  c.fillStyle=grad(c,0,0,0,832,...tr.sky);c.fillRect(0,0,w,h);
  // Painted horizon. Units of the panorama correspond to a radius of 978 m.
  const sun=thumb?527:4050,sy=dusk?678:fuji?599:477;
@@ -21,7 +21,7 @@ function panorama(index,thumb=false){
  }
  glow(c,sun,sy,510,dusk?'#ffaf4288':'#fff5b590');glow(c,sun,sy,184,'#fff6ced6');
  c.fillStyle='#fffee9';c.beginPath();c.arc(sun,sy,dusk?43:23,0,tau);c.fill();
- const colors=[['#97b6cd','#6387a0','#3e667a','#244151'],['#dc8792','#ad6574','#814c63','#42354c'],['#998eb7','#766e98','#55537c','#383a61']][index];
+ const colors=[['#97b6cd','#6387a0','#3e667a','#244151'],['#dc8792','#ad6574','#814c63','#42354c'],['#998eb7','#766e98','#55537c','#383a61']][tr.biome];
  const peaks=thumb?[240]:[470,1410,2470,3620,4800,5680];
  for(let j=0;j<4;j++){
    let f=0,prev=0;const heights=[];
@@ -53,7 +53,7 @@ function panorama(index,thumb=false){
    }
    c.fillStyle=grad(c,0,620,0,842,tr.haze+'00',tr.haze+(j===3?'35':'ab'));c.fillRect(0,620,w,222)
  }
- if(dusk){
+ if(dusk&&index!==4){
    for(let i=0;i<(thumb?42:350);i++){
      let x=rand()*w,y=690+rand()*125,b=rand()*32+9;
      c.fillStyle=rand()<.5?'#4b435b':'#403d55';c.fillRect(x,y,b,838-y);
@@ -62,6 +62,11 @@ function panorama(index,thumb=false){
    }
  }
  glow(c,sun,sy,283,'#ffecab57');
+ if(tr.id===6){
+   c.fillStyle='#10123595';c.fillRect(0,0,w,h);
+   for(let j=0;j<w*1.6;j++){c.fillStyle=j%3?'#fff0a7':'#6addff';c.fillRect(rand()*w,731+rand()*99,2,4)}
+ }
+ if(tr.fog>.01){c.fillStyle=tr.haze+(tr.id===3?'ba':'58');c.fillRect(0,0,w,h)}
  if(thumb){
    const b=canvas(560,230);b.drawImage(c.canvas,0,439,w,463,0,0,560,230);
    b.fillStyle=dusk?'#8f5a46':'#697e3e';b.fillRect(0,192,560,40);

@@ -155,3 +155,75 @@ footer{bottom:calc(6vh + env(safe-area-inset-bottom));align-items:flex-end}
  #items:has(.livery:nth-child(5)) strong{font-size:1.07vw}
  #items:has(.livery:nth-child(5)) span{font-size:.92vw}
 }
+/* Extended paddock and wet-weather controls */
+.gb,.bh,.be,.sg,.fi{display:inline-block;width:1.6em;height:1.07em;border-radius:2px;box-shadow:0 1px 7px #0003}
+.gb{background:linear-gradient(90deg,transparent 41%,#e01b30 41% 58%,transparent 58%),linear-gradient(transparent 39%,#e01b30 39% 61%,transparent 61%),linear-gradient(34deg,transparent 43%,#fff 43% 56%,transparent 56%),linear-gradient(-34deg,#193a86 43%,white 43% 56%,#193a86 56%)}
+.bh{background:linear-gradient(90deg,#fff 32%,#d12136 32%)}.be{background:linear-gradient(90deg,#111 33%,#ffcf15 33% 67%,#ed2239 67%)}
+.sg{background:radial-gradient(circle at 23% 27%,#fff 10%,transparent 12%),linear-gradient(#e11b32 50%,white 50%)}
+.fi{background:linear-gradient(90deg,transparent 29%,#164495 29% 46%,transparent 46%),linear-gradient(transparent 37%,#164495 37% 62%,#fff 62%),#fff}
+nav{gap:2.2vw}#lobby svg{color:#ff4656}
+.setup,.picker,#paging,#accessories,.invite{display:flex;align-items:center}
+.setup{margin-top:4.2vh;gap:1.25em;align-items:flex-end}
+#gearbox{margin-top:0}.lapper{align-items:center}.lapper button{width:2.4em;font-size:.92em}.lapper b{font:1.13em var(--font);width:1.75em;text-align:center}.lapper button:disabled{opacity:.33}
+#weather{display:inline-flex!important;letter-spacing:.06em;font-weight:600;color:#e4e9f4;text-transform:none;font-size:.9em;border-left:1px solid #fff6;padding-left:1em}
+#raceInfo h1.long{font-size:min(6.25vw,10vh)}
+.picker{justify-content:space-between;margin-bottom:1.25vh;height:2.05em}
+#caption{margin-bottom:0}#paging{gap:.7em}
+#paging button{border:1px solid #ffffff42;border-radius:50%;width:2.12em;height:2.12em;background:#0e1725c9}
+#paging button:hover{background:#ff253b}
+#paging svg{width:1em;height:1em}#prev svg{transform:rotate(180deg)}#pageNo{font: .84em var(--font)}
+#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#accessories,#peerName{position:absolute;left:max(3vw,env(safe-area-inset-left))}
+#accessories{top:calc(4.5vh + 4.65em + env(safe-area-inset-top));gap:.65em}
+#accessories button{background:#081323d9}
+#accessories button.on{color:#8bf8c0;background:#0c4d48;border-color:#76edc2}
+#accessories #fogBtn.on{color:#ffe49b;background:#67481e;border-color:#ffcf78}
+#peerName{top:calc(5vh + 8.3em + env(safe-area-inset-top));background:#0b1528b8;border-radius:6px;padding:.45em .7em;font-size:.94em}
+#handbrake{position:absolute;bottom:calc(4.5vh + env(safe-area-inset-bottom));right:calc(max(3.6vw,env(safe-area-inset-right)) + var(--unit)*2 + 2.3vw);height:calc(var(--unit)*.9);width:calc(var(--unit)*.9);flex-direction:column;background:#101b2cda;border-radius:20%;border:1px solid #ffffff70;font-size:calc(var(--unit)*.135);text-transform:uppercase;font-weight:800}
+#handbrake svg{width:46%;height:46%;color:#ffc870}#handbrake.pressed{background:#c9650c}
+#dialog .rank{padding:.49em 0}#dialog button:disabled{opacity:.58}
+#dialog :is(input,select){color:white;border-radius:7px;border:1px solid #fff4;padding:.6em .75em;background:#070e19;font:inherit;width:100%;margin-top:.3em;user-select:text;-webkit-user-select:text;touch-action:manipulation}
+.form label{display:block;color:#bcc8d9;margin:.72em 0;font-size:.94em}
+.invite{gap:.7em}.invite button,.bind{color:#fff;background:#28354b;padding:.6em .82em;border-radius:7px;font-size:.88em}
+#dialog .invite input{margin:0}.bind.edit{background:var(--red)}
+#connection{overflow-wrap:anywhere}#dialog .result{display:grid;grid-template-columns:1.65em 1fr auto;align-items:center;font-size:.9em;gap:.45em;padding:.5em .4em;border-bottom:1px solid #ffffff17;font-variant-numeric:tabular-nums}
+.result.me{background:#ff293829;border-left:3px solid var(--red)}
+.result small{letter-spacing:.04em;font-size:.75em;color:#adbace}.result span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.result b{font:normal .97em var(--font)}#dialog #table{margin-bottom:.55em}#dialog .primary{font-size:1.08em}
+#dialog .keys{display:grid;grid-template-columns:1fr 1fr;gap:.5em 1em}
+#dialog .keys label{display:flex;justify-content:space-between;align-items:center;gap:.2em;font-size:.83em}
+#dialog:has(.keys){width:min(94vw,630px)}
+#carInfo h1{font-size:min(4.55vw,7.3vh)}
+@media(max-height:570px) and (orientation:landscape){
+ .setup{margin-top:2.2vh}#best{font-size:.77em}.picker{height:2em;margin-bottom:.6vh}#paging button{width:2em;height:2em}
+ #accessories{top:calc(4vh + 4.3em)}#peerName{top:calc(6vh + 7.5em)}
+ .tools{gap:5px}#cash{margin:0}.round{width:2.4em;height:2.4em}
+}
+@media(max-aspect-ratio:1/1){
+ nav{gap:0;justify-content:space-between}nav button{font-size:.92em;gap:.3em}
+ .setup{position:fixed;left:var(--pad);right:var(--pad);bottom:calc(29.3vh + env(safe-area-inset-bottom));justify-content:space-between;margin:0}
+ #gearbox,#lapsBox{position:static;display:block;text-align:left}
+ .setup .small{justify-content:flex-start;letter-spacing:.08em;font-size:.7em;height:1.7em;margin-bottom:.36em}
+ .switch button{width:6.5em}.lapper button{width:2.6em}
+ .picker{margin-bottom:.9vh;height:3.6vh}
+ #caption{display:flex;letter-spacing:.09em;font-size:.76em}
+ #raceInfo h1.long{font-size:min(10.9vw,7vh)}#carInfo h1{font-size:min(8vw,4.6vh)}
+ #handbrake{bottom:calc(6vh + var(--unit)*1.45 + env(safe-area-inset-bottom));right:2vw;width:calc(var(--unit)*1.6);height:calc(var(--unit)*.73);border-radius:11px;flex-direction:row}
+ #handbrake svg{width:31%;height:65%}#shifts:not([hidden])~button{display:none}
+ #hud:has(#shifts:not([hidden])) #handbrake{bottom:calc(6vh + var(--unit)*2.22 + env(safe-area-inset-bottom))}
+ #accessories{top:calc(3.6vh + 4.3em + env(safe-area-inset-top))}
+ #peerName{top:calc(4vh + 7.6em + env(safe-area-inset-top))}
+ #dialog .keys{grid-template-columns:1fr}
+ #dialog .keys label{font-size:1em}
+}
+#items:has(.livery) .livery{max-width:33.33%}
+#country{display:flex;align-items:center;gap:.8em}
+#raceInfo h1{max-width:90vw}
+#items .card strong{font-size:min(1.38vw,2.7vh)}
+#items .livery strong{font-size:min(1.23vw,2.62vh)}
+@media(max-aspect-ratio:1/1){
+ #items .card strong{font-size:3.05vw}
+ #items .livery strong{font-size:2.73vw}
+ .livery span{font-size:.77em}
+ #hint{font-size:min(3.35vw,15px)}
+}

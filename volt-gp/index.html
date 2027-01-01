@@ -7,7 +7,7 @@
 <title>VOLT GP — Формульные гонки</title>
 <meta name="description" content="Три трассы, шесть болидов и семь соперников. Выиграй свой Гран-при в браузере.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -28,6 +28,10 @@
 <symbol id="close" viewBox="0 0 24 24"><path d="M5 5L19 19M19 5L5 19"/></symbol>
 <symbol id="check" viewBox="0 0 24 24"><path stroke-width="3" d="M4 12L10 18L20 6"/></symbol>
 <symbol id="lock" viewBox="0 0 24 24"><path d="M5 10H19V21H5ZM8 10V7A4 4 0 1 1 16 7V10"/></symbol>
+<symbol id="lights" viewBox="0 0 24 24"><path d="M11 5Q21 5 21 12T11 19Q8 12 11 5ZM2 7H7M2 12H6M2 17H7"/></symbol>
+<symbol id="fogs" viewBox="0 0 24 24"><path d="M13 5Q22 5 22 12T13 19Q10 12 13 5ZM1 9L9 6M1 14L9 11M1 19L9 16M5 5Q7 7 5 10T5 16T5 20"/></symbol>
+<symbol id="restore" viewBox="0 0 24 24"><path d="M3 4V10H9M3 10A9 9 0 1 1 4 16"/></symbol>
+<symbol id="hand" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M4 5Q-1 12 4 19M20 5Q25 12 20 19M12 9V12M12 15V15.2"/></symbol>
 </defs></svg>
 <canvas id="view"></canvas>
 <main id="menu">
@@ -37,31 +41,34 @@
    <button data-tab="0"><svg><use href="#flag"/></svg>Гонка</button>
    <button data-tab="1"><svg><use href="#garage"/></svg>Гараж</button>
    <button data-tab="2"><svg><use href="#shop"/></svg>Магазин</button>
+   <button id="lobby"><svg><use href="#users"/></svg>Лобби</button>
   </nav>
   <div class="tools"><span id="cash"><i class="coin"></i><b id="balance">0</b></span>
    <button class="sound round" aria-label="Звук"><svg><use href="#audio"/></svg></button>
    <button id="fullscreen" class="round" aria-label="На весь экран"><svg><use href="#full"/></svg></button>
-   <button class="round" id="tips" aria-label="Как играть"><svg><use href="#help"/></svg></button>
+   <button class="round" id="tips" title="Управление и горячие клавиши" aria-label="Настроить управление"><svg><use href="#help"/></svg></button>
   </div>
  </header>
  <section class="info" id="raceInfo">
   <div class="over"><i id="nation"></i><span id="country"></span></div>
   <h1 id="name"></h1>
   <div id="stats"></div>
-  <div id="gearbox"><div class="small"><svg><use href="#gear"/></svg>Коробка передач</div>
+  <div class="setup"><div id="gearbox"><div class="small"><svg><use href="#gear"/></svg>Коробка передач</div>
   <div class="switch"><button data-mode="0">Автомат</button><button data-mode="1">Ручная</button></div></div>
+  <div id="lapsBox"><div class="small">Круги</div><div class="switch lapper"><button id="less" aria-label="На круг меньше">−</button><b id="lapsVal">2</b><button id="more" aria-label="На круг больше">+</button></div></div></div>
   <div id="best"></div>
  </section>
  <section id="carInfo" class="info" hidden></section>
  <div id="spin" hidden></div>
  <footer>
-  <div class="choice"><div class="small" id="caption"></div><div id="items"></div></div>
+  <div class="choice"><div class="picker"><div class="small" id="caption"></div><div id="paging"><button id="prev" aria-label="Назад по списку"><svg><use href="#chev"/></svg></button><span id="pageNo"></span><button id="next" aria-label="Вперёд по списку"><svg><use href="#chev"/></svg></button></div></div><div id="items"></div></div>
   <div class="action"><button id="current"></button><button class="primary" id="go"></button></div>
  </footer>
 </main>
 <section id="hud" hidden>
+ <canvas id="fx"></canvas>
  <div class="topleft">
-  <div class="pos"><b id="position">8</b><span>/ 8</span></div>
+  <div class="pos"><b id="position">8</b><span id="field">/ 8</span></div>
   <div><small>Круг <b id="lap">1 / 2</b></small><div id="time">00:00.000</div></div>
  </div>
  <div class="topright">
@@ -69,6 +76,11 @@
   <button id="cam" class="round" aria-label="Сменить камеру"><svg><use href="#camera"/></svg></button>
   <button id="pauseBtn" class="round" aria-label="Пауза"><svg><use href="#pause"/></svg></button>
  </div>
+ <div id="accessories">
+  <button id="lightBtn" aria-label="Фары" title="Фары" class="round"><svg><use href="#lights"/></svg></button>
+  <button id="fogBtn" aria-label="Противотуманные фары" title="Противотуманки" class="round"><svg><use href="#fogs"/></svg></button>
+  <button id="resetBtn" aria-label="На трассу" title="На трассу" class="round"><svg><use href="#restore"/></svg></button>
+ </div><div id="peerName" hidden></div>
  <canvas id="map" width="430" height="330"></canvas>
  <div id="signal"></div>
  <div id="hint"></div>
@@ -84,9 +96,10 @@
   <button data-key="brake"><div class="pedal"></div>Тормоз</button>
   <button data-key="gas"><div class="pedal"></div>Газ</button>
  </div>
+ <button id="handbrake" data-key="hand" aria-label="Ручник"><svg><use href="#hand"/></svg>Ручник</button>
  <div id="shifts" hidden><button data-gear="-1" aria-label="Понизить передачу">−</button><button data-gear="1" aria-label="Повысить передачу">+</button></div>
 </section>
 <div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true"></section></div>
 <div id="loading"><div class="brand">VOLT<em>GP</em></div><div class="loader"></div></div>
-<script src="three.min.js"></script><script src="race.js"></script><script src="art.js"></script><script src="car.js"></script><script src="world.js"></script><script src="fallback.js?v=2"></script><script src="game.js?v=2"></script>
+<script src="three.min.js"></script><script src="race.js?v=3"></script><script src="art.js?v=3"></script><script src="car.js?v=3"></script><script src="world.js?v=3"></script><script src="fallback.js?v=3"></script><script src="effects.js?v=3"></script><script src="peerjs.min.js?v=3"></script><script src="lobby.js?v=3"></script><script src="game.js?v=3"></script>
 </body></html>

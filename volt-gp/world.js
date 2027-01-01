@@ -25,7 +25,7 @@ function branding(alt=false){
 // A continuous road surface, segmented by arc length. Side walls, paint and
 // kerbs share vertex buffers, including the staggered grid and finish line.
 function buildWorld(root,tr,index){
- const L=tr.L,r=randomSource(440+index),dusk=index===1;
+ const L=tr.L,r=randomSource(440+index),dusk=tr.biome===1;
  const solid=(color,opt)=>new T.MeshBasicMaterial({color,side:T.DoubleSide,...opt});
  const add=(g,m)=>{let mesh=new T.Mesh(g,m);root.add(mesh);return mesh};
  const quadBatch=()=>{
@@ -83,7 +83,7 @@ function buildWorld(root,tr,index){
  for(let i=-128;i<=256;i+=16){c.moveTo(i,0);c.lineTo(i+128,128);c.moveTo(i,0);c.lineTo(i-128,128)}c.stroke();
  fence.finish(solid(0xffffff,{map:texture(c.canvas),transparent:true,depthWrite:false}));
  const road=texture(asphalt());
- surface.finish(new T.MeshStandardMaterial({map:road,roughness:.72,metalness:.1,side:T.DoubleSide})).receiveShadow=true;
+ surface.finish(new T.MeshStandardMaterial({map:road,roughness:tr.precip?.34:.72,metalness:tr.precip?.26:.1,side:T.DoubleSide})).receiveShadow=true;
  const turf=canvas(256,256);turf.fillStyle='#e7e7e7';turf.fillRect(0,0,256,256);
  for(let j=0;j<15000;j++){turf.fillStyle=r()<.5?'#4c4c4c55':'#ffffff77';turf.fillRect(256*r(),256*r(),1,4)}
  green.finish(solid(0xffffff,{map:texture(turf.canvas)}));
@@ -93,21 +93,11 @@ function buildWorld(root,tr,index){
  function box(s,x,y,w,h,d,color,rot=0){
    const b=tr.at(s,x);boxes.push([b.x,y,b.z,w,h,d,b.yaw+rot,color])
  }
- const crowd=quadBatch(),crowdTex=canvas(1024,256);
- crowdTex.fillStyle='#283044';crowdTex.fillRect(0,0,1024,256);
- for(let j=0;j<15;j++){
-   crowdTex.fillStyle='#75747a';crowdTex.fillRect(0,j*17+14,1024,3);
-   for(let u=0;u<1024;u+=10){
-     crowdTex.fillStyle=['#eee','#dcb69b','#282432','#573636'][Math.floor(r()*4)];
-     crowdTex.fillRect(u+2,j*17,5,5);
-     crowdTex.fillStyle=['#b42229','#eebc78','#22222c','#2e5696','#b32331','#e5e5e5','#303540'][Math.floor(r()*7)];
-     crowdTex.fillRect(u,j*17+5,9,10)
-   }
- }
+ const crowd=quadBatch();
  for(const s of [-49,-12,25,62,99,L*.52,L*.52+37]){
    const d=s<110?-1:1;
    box(s,d*22,1.14,12,2.4,36.8,0x868a96);
-   strip(crowd,s-18.5,s+18.5,d*16,d*28,2.4,9.3,0xffffff);
+   crowd.quad(p(s-18.5,d*16,2.4),p(s+18.5,d*16,2.4),p(s+18.5,d*28,9.3),p(s-18.5,d*28,9.3),0xffffff);
    for(let i=-16;i<18;i+=8){
      box(s+i,26*d,7,.25,11,.36,0x45495a);
      box(s+i,d*21.2,12.3,14,.32,.26,0xbabcc2)
@@ -116,7 +106,9 @@ function buildWorld(root,tr,index){
    box(s,d*13.7,12.62,.21,.6,37,0xe5e4d7);
    wall(signs,s-18.4,s+18.4,d*15.8,1.05,2.45,0xffffff,3);
  }
- crowd.finish(solid(0xffffff,{map:texture(crowdTex.canvas)}));
+ const crowdMap=texture(spectators()[0]);crowdMap.generateMipmaps=false;crowdMap.minFilter=T.LinearFilter;
+ crowd.finish(solid(0xffffff,{map:crowdMap}));root.userData.crowd=crowdMap;
+ buildHazards(root,tr);
  for(let s=-73;s<=64;s+=13){
    box(s,21,3.8,11,7.6,12.9,0xc0c7ca);
    for(let y of [2,5.7])box(s,15.43,y,.16,2.36,12,0x253246);
@@ -142,7 +134,7 @@ function buildWorld(root,tr,index){
      trees.quad([a.x-dx,-.4,a.z-dz],[a.x+dx,-.4,a.z+dz],[a.x+dx,h,a.z+dz],[a.x-dx,h,a.z-dz],new T.Color().setScalar(.52+r()*.61))
    }
  }
- trees.finish(solid(0xffffff,{map:texture(nature(index)),alphaTest:.42}));
+ trees.finish(solid(0xffffff,{map:texture(nature(tr.biome)),alphaTest:.42}));
  for(let i=0;i<L;i+=48){
    const d=i%96?1:-1;
    box(i,d*12.7,5.2,.12,10.4,.12,0x4a5363);
@@ -178,7 +170,7 @@ function environment(){
  const t=texture(c.canvas);t.mapping=T.EquirectangularReflectionMapping;return t
 }
 function model(id,lod){
- const cfg=cars[id],car=makeCar(...cfg.slice(1,4),id%3,lod);
+ const cfg=cars[id],car=makeCar(...cfg.slice(1,4),id%3,lod,id);
  car.traverse(o=>{if(o.isMesh){o.castShadow=!lod;o.receiveShadow=!lod}});
  const c=canvas(128,256);c.fillStyle='#000';c.shadowColor='#000';c.shadowBlur=14;
  for(let i=0;i<3;i++){c.fillRect(37,34,54,190);for(const y of [41,177])c.fillRect(20,y,88,31)}
@@ -199,6 +191,8 @@ class View {
    this.hemi=new T.HemisphereLight('#d9eeff','#c6b9b1',1.25);
    const key=this.key=new T.DirectionalLight('#f0f7ff',1.36);key.position.set(-4,6,-5);
    this.root.add(this.hemi,key,sun,sun.target);
+   this.beams=[new T.SpotLight(0xe4efff,0,94,.235,.63,1.25),new T.SpotLight(0xffcd6c,0,50,.58,.64,1.25)];
+   for(const beam of this.beams)this.root.add(beam,beam.target);
    this.rivals=[];this.angle=0;this.quality=1;
  }
  load(i,id){
@@ -207,9 +201,9 @@ class View {
      let tr=this.tr=circuits[i];this.index=i;
      const group=this.world=new T.Group();this.root.add(group);
      this.root.background=new T.Color(tr.haze);
-     this.root.fog=new T.FogExp2(tr.haze,.005);
-     this.sun.color.set(tr.sun);this.sun.intensity=i===1?2:2.28;
-     this.hemi.intensity=i===1?.96:1.28;
+     this.root.fog=new T.FogExp2(tr.haze,tr.fog);
+     this.sun.color.set(tr.sun);this.sun.intensity=2.28*tr.light;
+     this.hemi.intensity=1.28*tr.light;
      const sky=panorama(i);
      let g=new T.CylinderGeometry(976,976,1024,160,1,true),uv=g.attributes.uv;
      for(let j=0;j<uv.count;j++)uv.setX(j,.742-uv.getX(j));
@@ -244,7 +238,9 @@ class View {
  }
  menu(angle=0){
    this.angle=angle;this.rivals.forEach(m=>m.visible=false);
-   this.key.intensity=1.48;
+   this.key.intensity=1.48;this.root.fog.density=this.tr.fog;
+   for(const b of this.beams)b.intensity=0;
+   this.hero.userData.lamp.emissiveIntensity=this.hero.userData.fogLamp.emissiveIntensity=0;this.hero.rotation.z=0;
    this.size();
    const c=this.cam,a=c.aspect,portrait=a<1,ang=.94+angle;
    const o=this.pose(this.hero,-105,0);
@@ -259,24 +255,36 @@ class View {
    this.render()
  }
  drive(r,brake,high){
-   const c=this.cam,car=this.hero,tr=this.tr,p=this.pose(car,r.s,r.x,-r.dx*.012);
+   const c=this.cam,car=this.hero,tr=this.tr,p=this.pose(car,r.s,r.x,-r.angle);
+   const frame=spectators()[crowdFrame(r.time)],map=this.world.userData.crowd;
+   if(map.image!==frame){map.image=frame;map.needsUpdate=true}
+   this.root.fog.density=tr.fog*(r.fogs?.57:1);
+   this.key.intensity=.74*tr.light;
+   this.beams.forEach((b,j)=>{
+     b.intensity=(j?r.fogs:r.lights)?(j?58:145):0;
+     b.position.set(p.x+Math.sin(r.head)*2,1.08,p.z-Math.cos(r.head)*2);
+     b.target.position.set(p.x+Math.sin(r.head)*(j?11:24),0,p.z-Math.cos(r.head)*(j?11:24))
+   });
+   car.userData.lamp.emissiveIntensity=r.lights?4:0;car.userData.fogLamp.emissiveIntensity=r.fogs?4:0;
    car.rotation.z=-r.steer*.012;
-   car.userData.brake.emissiveIntensity=brake?5:.45;
+   car.userData.brake.emissiveIntensity=(brake||r.hand)?5:.45;
    for(let w of car.userData.wheels)w.rotation.x=-r.s/.36;
    r.bots.forEach((b,i)=>{
      let m=this.rivals[i],delta=wrap(b.s-r.s+tr.L/2,tr.L)-tr.L/2;
-     m.visible=delta>-5&&delta<295;
+     m.visible=!b.finish&&!b.dnf&&delta>-4&&delta<295;
      if(!m.visible)return;
-     this.pose(m,b.s,b.x,-b.dx*.012);
+     this.pose(m,b.s,b.x,b.remote?-b.angle:-b.dx*.012);
+     m.userData.brake.emissiveIntensity=b.brake?5:.45;
+     m.userData.lamp.emissiveIntensity=b.lights?4:0;m.userData.fogLamp.emissiveIntensity=b.fogs?4:0;
      for(let w of m.userData.wheels)w.rotation.x=-b.s/.36
    });
    const speed=r.v/90,portrait=c.aspect<1,far=high||portrait;
    const dist=(far?(high?10.3:8.8):6.25)+.38*speed;
-   const dir=tr.at(r.s-2),aim=tr.at(r.s+8),noise=r.impact*.07+(Math.abs(r.x)>7.55?.05*speed:.003*speed);
+   const yaw=r.head+r.slip*.33,noise=r.impact*.07+(Math.abs(r.x)>7.55?.05*speed:.003*speed);
    c.clearViewOffset();c.fov=(far?55:53)+7*speed;
-   c.position.set(p.x-dist*dir.rz,(far?3.5:2.3)+noise*(Math.random()-.5),p.z+dist*dir.rx);
+   c.position.set(p.x-dist*Math.sin(yaw),(far?3.5:2.3)+noise*(Math.random()-.5),p.z+dist*Math.cos(yaw));
    c.rotation.order='YXZ';
-   c.rotation.set(far?-.203:-.173,-Math.atan2(mix(dir.rz,aim.rz,.42),mix(dir.rx,aim.rx,.42))-r.dx*.003,clamp(-tr.curve(r.s)*speed*1.35,-.038,.038)+noise*(Math.random()-.5)*.24);
+   c.rotation.set(far?-.203:-.173,-yaw,-r.steer*speed*.025+noise*(Math.random()-.5)*.24);
    this.render()
  }
 }
