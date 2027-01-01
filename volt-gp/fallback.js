@@ -70,7 +70,7 @@ class LiteView {
  constructor(el){this.el=el;this.c=el.getContext('2d',{alpha:false,desynchronized:true});this.scenery=new Map();this.quality=1;this.sprites={};this.road=asphalt();this.catalog=new Map();
    const mip=canvas(1024,1024);mip.drawImage(this.road,0,0,1024,1024);this.mip=mip.canvas;
    if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined')try{
-     const worker=this.worker=new Worker('paint-worker.js?v=12');
+     const worker=this.worker=new Worker('paint-worker.js?v=13');
      worker.onerror=()=>{worker.terminate();this.busy=this.worker=null;if(this.preview)this.menu(this.preview.angle,true)};
      worker.onmessage=({data:{key,bitmap}})=>{
        this.busy=null;
@@ -111,6 +111,7 @@ class LiteView {
      this.sky=panorama(i,false,small?4096:8192);
      this.tree=treePortrait(this.tr,0);
      this.secondTree=treePortrait(this.tr,1);
+     this.forest=forestMap(this.tr);
      this.ad=branding();
      this.blocks=standSites(this.tr).map(s=>{
        const side=s<110?-1:1,mid=this.tr.at(s,side*22),rows=Array.from({length:9},()=>[]);
@@ -120,7 +121,7 @@ class LiteView {
        }
        return {mid,side,rows}
      });
-     const pack={sky:this.sky,tree:this.tree,secondTree:this.secondTree,ad:this.ad,blocks:this.blocks};
+     const pack={forest:this.forest,sky:this.sky,tree:this.tree,secondTree:this.secondTree,ad:this.ad,blocks:this.blocks};
      this.scenery.set(i,pack);if(this.scenery.size>(small?1:2)){
        const oldest=this.scenery.keys().next().value;
        for(const key of ['sky','tree','secondTree','ad'])this.scenery.get(oldest)[key].close?.();
@@ -321,6 +322,32 @@ class LiteView {
      return [w/2+focal*(dx*a.rx+dz*a.rz)/z,hi+(eye-y)*focal/z,focal/z]
    };
    const project=(s,x,y)=>{const p=tr.at(s,x);return point(p.x,p.z,y)};
+   // The full circuit is prepared in load(), independent of road rows.
+   // Draw the same trees at the same locations through bends and lap seams.
+   const crowns=[];
+   const fog=tr.fog*(r.fogs?.69:1);
+   for(const tree of this.forest){
+     const x=tree.x-a.x,z=tree.z-a.z,dep=x*a.rz-z*a.rx;
+     if(dep<.75||dep*fog>2.65)continue;
+     const side=x*a.rx+z*a.rz;
+     if(Math.abs(side)>dep*w/(2*focal)+tree.w*.36)continue;
+     tree.dep=dep;tree.side=side;crowns.push(tree)
+   }
+   crowns.sort((a,b)=>b.dep-a.dep);
+   for(const {dep,side,h:height,w:span,variant} of crowns){
+     const scale=focal/dep;
+     c.globalAlpha=Math.exp(-((dep*fog)**2));
+     c.drawImage(variant?this.secondTree:this.tree,w*.5+(side-span*.36)*scale,
+       hi+(eye-height)*scale,span*.72*scale,height*scale)
+   }
+   c.globalAlpha=1;
+   this.tagPoint=(o,me)=>{
+     if(me)return [.5,this.tagTop,0];
+     const gap=raceGap(o,r)+back;
+     if(gap<-.5||gap>farZ)return null;
+     const p=project(o.s,o.x,1.32);
+     return p?[p[0]/w,p[1]/h,focal/p[2]]:null
+   };
    const rows=[];
    const farZ=clamp(1.7/tr.fog*(r.fogs?1.74:1),52,190);
    const bots=r.bots.filter(b=>!b.finish&&!b.dnf).map(o=>({...o,d:raceGap(o,r)+back})).filter(o=>o.d>-.5&&o.d<farZ+5).sort((a,b)=>b.d-a.d);
@@ -397,14 +424,6 @@ class LiteView {
    this.drawStand(c,a,point,farZ,now);
    for(const [i,x,y,t,u,v,g,s] of rows){
      for(let d of [-1,1]){
-       if(i%3===0&&!(d===-1&&wrap(s+70,tr.L)<204)&&!(d===1&&Math.abs(wrap(s,tr.L)-tr.L*.52-18)<45)){
-         const n=Math.floor(wrap(s,tr.L)/9),h0=12+Math.sin(n*17+d*3)*3;
-         const pt=project(s,d*(17.7+Math.sin(n*23)*1.5),0);
-         if(pt){
-           const size=h0*pt[2],tx=pt[0]-size*.36;
-           if(tx<w&&tx+size*.72>0)c.drawImage(n%2?this.tree:this.secondTree,tx,pt[1]-size,size*.72,size)
-         }
-       }
        const b=x+11.8*t*d,e=u+11.8*g*d;
        polygon(c,[b,y,b,y-t,e,v-g,e,v],'#596376');
        polygon(c,[b,y-t,b,y-.87*t,e,v-.87*g,e,v-g],'#e8e8ec');
@@ -441,6 +460,7 @@ class LiteView {
    }
    const img=this.sprites[this.id],b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
    c.save();c.translate(w/2,h*.85);c.scale(1,.3);glow(c,0,0,b*.67,'#020409fb');c.restore();
+   this.tagTop=.85-bh/h;
    c.drawImage(img,(w-b)/2,h*.85-bh,b,bh);
    if((tr.precip||r.hazard||r.hand||Math.abs(r.x)>7.55)&&r.v>4){
      const soil=r.hazard==='mud'||Math.abs(r.x)>7.55;

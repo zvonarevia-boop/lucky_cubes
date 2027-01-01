@@ -91,7 +91,9 @@ function connectDuel(code,host,pilot){
    q.lastSeq=seq;
    const o=race.bots[0];
    if(o.finish)return;
-   if(Number.isFinite(m.hitAt)&&m.hitAt>0&&m.hitAt<=race.time+.5&&m.hitAt>(o.hitAt||0))o.hitAt=m.hitAt;
+   o.remoteTime=Number.isFinite(m.time)?m.time:race.time;
+   o.forward=Number.isFinite(m.forward)?clamp(m.forward,-155,155):v*Math.cos(a);
+   o.sideways=Number.isFinite(m.sideways)?clamp(m.sideways,-110,110):0;
    Object.assign(o,{toS:clamp(s,0,race.end),toX:clamp(x,-10.6,10.6),v:clamp(v,0,110),toAngle:clamp(a,-Math.PI,Math.PI),brake:!!brake,lights:!!lights,fogs:!!fogs,stamp:Date.now()});
    if(finish>0&&s>=race.end-.1){
      o.finish=finish;o.s=race.end;o.v=0;
@@ -169,7 +171,7 @@ function duelScreen(code=invitation()){
  const host=!code,link=code||token();
  let id=profile.car,manual=profile.manual;
  const html='<p>'+(host?circuits[profile.track].name+' · '+lapLabel(profile.laps)+' · 1 на 1':'Друг приглашает вас на гонку. Выберите машину и войдите в лобби.')+'</p>'+
- '<div class="form"><label>Позывной<input id="nickname" autocomplete="off" maxlength="16" placeholder="Пилот" /></label><label>Машина<select id="duelCar">'+availableCars().map(i=>'<option value="'+i+'">'+cars[i][0]+'</option>').join('')+'</select></label><label>Коробка передач<select id="duelShift"><option>Автомат</option><option>Ручная</option></select></label></div>'+
+ '<div class="form"><label>Ваш ник<input id="nickname" autocomplete="off" maxlength="16" placeholder="Пилот" /></label><label>Машина<select id="duelCar">'+availableCars().map(i=>'<option value="'+i+'">'+cars[i][0]+'</option>').join('')+'</select></label><label>Коробка передач<select id="duelShift"><option>Автомат</option><option>Ручная</option></select></label></div>'+
  '<div id="inviteBox" hidden><div class="invite"><input id="url" readonly aria-label="Ссылка на лобби"/><button id="copy">Копировать</button></div></div><div id="pair"></div><p id="connection">Соединение через WebRTC. Не закрывайте вкладку. Делитесь ссылкой только с другом.</p><button class="secondary" id="retry" hidden>Повторить подключение</button>';
  openDialog('duel',host?'Лобби':'Приглашение',html,[[host?'Создать лобби':'Войти в лобби',enter],['Назад',()=>{shutdown();clearLink();closeDialog()}]]);
  const btn=$('dialog').querySelector('.primary');btn.id='joinBtn';
@@ -182,7 +184,7 @@ function duelScreen(code=invitation()){
  $('retry').onclick=()=>{shutdown();duelScreen(code)};
  function enter(){
    if(room)return;
-   audioInit();profile.nick=cleanName($('nickname').value);save();
+   audioInit();setPilotName($('nickname').value);
    const name=profile.nick||(host?'Пилот 1':'Пилот 2');
    id=+$('duelCar').value;manual=!!$('duelShift').selectedIndex;
    $('dialog').querySelector('.form').hidden=true;btn.hidden=true;
@@ -215,15 +217,29 @@ function beginDuel(q,at){q.start=at;count=3;state='race';clock=0;updateHud()}
 function broadcastPose(force=false){
  if(!room?.racing||(!force&&Date.now()-(room.sent||0)<55))return;
  room.sent=Date.now();
- send({k:'pose',hitAt:race.hitAt||0,p:[++room.seq,race.s,race.x,race.v,race.angle,race.finish||0,+(!!held.brake||race.hand),+race.lights,+race.fogs]})
+ const scale=1-clamp(race.tr.curve(race.s)*race.x,-.32,.32);
+ send({k:'pose',time:race.time,forward:race.v*Math.cos(race.angle+race.slip)/scale,sideways:race.dx,p:[++room.seq,race.s,race.x,race.v,race.angle,race.finish||0,+(!!held.brake||race.hand),+race.lights,+race.fogs]})
 }
 function smoothRemote(dt){
  const o=race.bots[0];
  if(o.finish||o.dnf||!o.stamp)return;
- const t=1-Math.exp(-dt*17);
- o.s=mix(o.s,Math.min(race.end-.01,o.toS+clamp((Date.now()-o.stamp)/1000+.035,0,.15)*o.v),t);
+ if(o.push&&o.remoteTime<o.push.at&&race.time-o.push.at<.33){
+   o.v=o.push.v;o.dx=o.push.dx;
+   o.s=clamp(o.s+dt*o.push.ds,0,race.end-.01);
+   o.x=clamp(o.x+dt*o.dx,-10.55,10.55);
+   o.push.dx*=Math.exp(-dt*6.8);return
+ }
+ o.push=null;
+ // Extrapolate from the shared race clock. Feed the collision solver small
+ // increments, even after a delayed packet or a low-FPS frame.
+ const age=clamp(race.time+dt-o.remoteTime,0,.32);
+ const goal=clamp(o.toS+age*o.forward,0,race.end-.01);
+ const side=clamp(o.toX+age*o.sideways,-10.55,10.55);
+ const t=1-Math.exp(-dt*20);
+ const step=(val,target,rate,limit)=>val+clamp((target-val)*t+rate*dt*(1-t),-limit*dt,limit*dt);
+ o.s=clamp(step(o.s,goal,age>=.32?0:o.forward,165),0,race.end-.01);
  const lastX=o.x;
- o.x=mix(o.x,o.toX,t);
+ o.x=clamp(step(o.x,side,age>=.32?0:o.sideways,110),-10.55,10.55);
  o.angle=signed(o.angle+signed((o.toAngle??o.angle)-o.angle)*t);
- if(dt>0)o.dx=mix(o.dx,clamp((o.x-lastX)/dt,-24,24),t)
+ if(dt>0)o.dx=mix(o.dx,clamp((o.x-lastX)/dt,-110,110),t)
 }

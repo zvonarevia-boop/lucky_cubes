@@ -156,7 +156,7 @@ function buildWorld(root,tr,index){
 }
 // Three geometric levels of detail. Share one vertex buffer per species,
 // variant and distance class. The forest is stationary in world space.
-function plantForest(root,tr){
+function forestMap(tr){
  const rng=randomSource(38091+tr.id*411),trees=[],L=tr.L;
  const palm=tr.biome===1;
  for(let d of [-1,1])for(let row=0;row<(palm?2:3);row++){
@@ -169,10 +169,17 @@ function plantForest(root,tr){
      const h=(palm?9:10)+rng()*(palm?5:9)+row*1.9;
      const rot=rng()*tau,w=h*(.84+.37*rng()),matrix=new T.Matrix4().makeRotationY(rot);
      matrix.scale(new T.Vector3(w,h,w));matrix.setPosition(a.x,-.14,a.z);
-     trees.push({x:a.x,z:a.z,variant:rng()<.5?0:1,matrix,shade:new T.Color().setScalar(.74+.62*rng())})
+     trees.push({x:a.x,z:a.z,h,w,variant:rng()<.5?0:1,matrix,shade:new T.Color().setScalar(.74+.62*rng())})
    }
  }
- const material=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true});
+ return trees
+}
+function plantForest(root,tr){
+ const trees=forestMap(tr);
+ // Upload the complete, permanent stand of trees when a track opens.
+ // All three meshes for each species share the same positions and colours.
+ // Overlap detail ranges, with complementary screen-door masks instead
+ // of swapping entire tree silhouettes between two consecutive frames.
  const batches=Array.from({length:6},(_,n)=>{
    const lod=n>>1,{positions,colours}=treeShape(tr,lod,n%2);
    const geo=new T.BufferGeometry();
@@ -180,38 +187,56 @@ function plantForest(root,tr){
    for(let i=0;i<rgb.length;i++)rgb[i]=table[colours[i]];
    geo.setAttribute('position',new T.BufferAttribute(positions,3));
    geo.setAttribute('color',new T.BufferAttribute(rgb,3));
+   const material=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true});
+   material.customProgramCacheKey=()=>'trees-'+lod;
+   material.onBeforeCompile=shader=>{
+     shader.vertexShader='varying vec2 canopy;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+       #include <project_vertex>
+       float treeDepth=length(instanceMatrix[3].xz-cameraPosition.xz);
+       float nearMix=smoothstep(27.,43.,treeDepth);
+       float farMix=smoothstep(70.,110.,treeDepth);
+       canopy=${['vec2(0.,farMix)','vec2(farMix,nearMix)','vec2(nearMix,1.)'][lod]};
+       if(canopy.y<=canopy.x)gl_Position=vec4(2.,2.,2.,1.);`);
+     shader.fragmentShader='varying vec2 canopy;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+       #include <clipping_planes_fragment>
+       float mask=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+       if(mask<canopy.x||mask>=canopy.y)discard;`)
+   };
    const group=new T.InstancedMesh(geo,material,trees.length);
    group.count=0;group.frustumCulled=false;group.name='Forest '+n;
-   group.instanceMatrix.setUsage(T.DynamicDrawUsage);
+   if(lod)group.instanceMatrix.setUsage(T.DynamicDrawUsage);
    root.add(group);return group
  });
+ function place(index,tree){
+   const g=batches[index+tree.variant];
+   g.setMatrixAt(g.count,tree.matrix);g.setColorAt(g.count++,tree.shade)
+ }
+ // The two base batches are immutable and have no distance cutoff.
+ for(const tree of trees)place(0,tree);
  const forward=new T.Vector3();
- let px=Infinity,pz=Infinity,prev=-1,fx=0,fz=0,fov=0,rear=false;
+ let px=Infinity,pz=Infinity,fx=0,fz=0,fov=0;
  root.userData.forest=(x,z,quality,camera,mirrors=false)=>{
-   const budget=quality<.72?.71:1;
-   // Cull by the horizontal field of view, leaving a margin for the canopy
-   // and the road reflection. Mirrors only need distant geometry behind us.
-   const cone=!camera||camera.view?.enabled?Math.PI:
-     Math.atan(Math.tan(camera.fov*Math.PI/360)*camera.aspect)+.14;
+   const cone=!camera||camera.view?.enabled||mirrors?Math.PI:
+     Math.atan(Math.tan(camera.fov*Math.PI/360)*camera.aspect)+.16;
    if(camera){
      camera.getWorldDirection(forward);forward.y=0;forward.normalize()
    }
-   if((px-x)**2+(pz-z)**2<3.6&&prev===budget&&rear===mirrors&&Math.abs(fov-cone)<.03&&
+   if((px-x)**2+(pz-z)**2<3.6&&Math.abs(fov-cone)<.03&&
       Math.abs(fx-forward.x)+Math.abs(fz-forward.z)<.06)return;
-   fx=forward.x;fz=forward.z;fov=cone;rear=mirrors;
+   fx=forward.x;fz=forward.z;fov=cone;
    const edge=Math.cos(cone);
-   px=x;pz=z;prev=budget;
-   const near=(37*budget)**2,mid=(83*budget)**2,far=Math.min(315,2.1/tr.fog+28)**2;
-   for(const g of batches)g.count=0;
+   px=x;pz=z;
+   for(let i=2;i<6;i++)batches[i].count=0;
+   // Send only potentially visible extra branches to the GPU. The buffers,
+   // models and locations have all been prepared before the countdown.
    for(const tree of trees){
      const dx=tree.x-x,dz=tree.z-z,distance=dx*dx+dz*dz;
-     if(distance>far)continue;
-     const behind=fx*dx+fz*dz+12<edge*Math.sqrt(distance);
-     if(behind&&!rear)continue;
-     const g=batches[(behind?0:distance<near?4:distance<mid?2:0)+tree.variant];
-     g.setMatrixAt(g.count,tree.matrix);g.setColorAt(g.count++,tree.shade)
+     if(distance>113*113||fx*dx+fz*dz+15<edge*Math.sqrt(distance))continue;
+     if(distance>24*24)place(2,tree);
+     if(distance<46*46)place(4,tree)
    }
-   for(const g of batches){
+   for(let i=2;i<6;i++){
+     const g=batches[i];
      g.visible=g.count>0;g.instanceMatrix.needsUpdate=true;
      if(g.instanceColor)g.instanceColor.needsUpdate=true
    }

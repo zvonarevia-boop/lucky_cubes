@@ -78,6 +78,7 @@ function showMenu(t=0,id=profile.car){
  $('raceInfo').hidden=!!t;$('carInfo').hidden=$('spin').hidden=!t;
  all('[data-tab]').forEach((el,i)=>el.classList.toggle('active',i===t));
  const tr=circuits[profile.track],item=$('items'),cur=$('current'),cta=$('go');
+ $('pilotName').textContent=profile.nick||'Мой ник';
  $('balance').textContent=price(profile.credits);cta.disabled=false;cur.disabled=false;
  $('caption').textContent=t?'Выбор болида':'Выбор трассы';
  item.replaceChildren();
@@ -216,10 +217,88 @@ function lightState(){
    $(id).classList.toggle('on',race[k]);$(id).setAttribute('aria-pressed',race[k])
  }
 }
+function setPilotName(value){
+ profile.nick=cleanName(value);save();
+ $('pilotName').textContent=profile.nick||'Мой ник'
+}
+$('pilot').onclick=()=>{
+ const accept=()=>{
+   const value=$('pilotInput').value;
+   if(value.trim()&&!cleanName(value)){
+     $('nickHint').textContent='Используйте буквы, цифры, пробел, точку, дефис или подчёркивание.';return
+   }
+   setPilotName(value);closeDialog()
+ };
+ openDialog('pilot','Ник пилота','<div class="form"><label>Ваш ник<input id="pilotInput" maxlength="16" placeholder="Пилот" autocomplete="off" spellcheck="false" enterkeyhint="done"></label></div><p id="nickHint">До 16 символов. Ник виден над болидом и в лобби.</p>',[['Сохранить',accept],['Отмена',closeDialog]]);
+ const input=$('pilotInput');input.value=profile.nick;
+ input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();accept()}};
+ input.focus();input.select()
+};
+let tags=[],tagW=0,tagH=0;
+function prepareTags(r){
+ const root=$('driverTags');root.replaceChildren();tagW=0;
+ r.name=(r.online?room?.pilot.name:profile.nick)||(r.online?(r.host?'Пилот 1':'Пилот 2'):'Пилот');
+ tags=[r,...r.bots].map(o=>{
+   const el=document.createElement('span'),me=o===r;
+   el.className='driverTag'+(me?' local':o.remote?' friend':'');
+   el.textContent=o.name;el.style.setProperty('--team',cars[o.id][1]);root.append(el);
+   return {o,el,me,anchor:new THREE.Vector3()}
+ })
+}
+// Project each name from its own car, then move crowded labels up just
+// enough to keep the nearest drivers legible on a tight starting grid.
+function drawTags(r,camera){
+ const W=innerWidth,H=innerHeight,inside=camera==='seat',active=[],cam=view.cam;
+ const resize=tagW!==W||tagH!==H;tagW=W;tagH=H;
+ const range=Math.min(118,1.52/r.tr.fog*(r.fogs?1.44:1));
+ for(const tag of tags){
+   const {el,o,me,anchor}=tag;
+   if(resize){tag.w=el.offsetWidth||60;tag.h=el.offsetHeight||20}
+   if((me&&inside)||(!me&&(o.finish||o.dnf))){el.style.visibility='hidden';continue}
+   let x,y,d;
+   if(cam){
+     const delta=me?0:raceGap(o,r);
+     if(!me&&(delta<=(inside?-180:-30)||delta>=295)){el.style.visibility='hidden';continue}
+     const p=r.tr.at(o.s,o.x);
+     anchor.set(p.x,1.35,p.z);
+     d=anchor.distanceTo(cam.position);
+     anchor.project(cam);
+     if(anchor.z>1||anchor.z< -1){el.style.visibility='hidden';continue}
+     x=(.5+.5*anchor.x)*W;y=(.5-.5*anchor.y)*H
+   }else if(view.tagPoint){
+     const p=view.tagPoint(o,me);
+     if(!p){el.style.visibility='hidden';continue}
+     x=p[0]*W;y=p[1]*H;d=p[2]
+   }else{el.style.visibility='hidden';continue}
+   if(!Number.isFinite(x+y+d)||x<0||x>W||y<0||y>H||(!me&&d>=range)){
+     el.style.visibility='hidden';continue
+   }
+   tag.x=clamp(x,tag.w/2+3,W-tag.w/2-3);tag.y=y-8;tag.d=me?0:d;
+   active.push(tag)
+ }
+ active.sort((a,b)=>a.d-b.d);
+ const used=[];
+ for(const t of active){
+   const {el,w,h,x,d}=t;
+   let y=t.y;
+   for(let j=0;j<=used.length;j++){
+     let next=y;
+     for(const a of used){
+       if(Math.abs(x-a.x)<(w+a.w)/2+4&&y>a.y-a.h-4&&y-h<a.y+4)next=Math.min(next,a.y-a.h-5)
+     }
+     if(next===y)break;
+     y=next
+   }
+   if(y<h+3||t.y-y>Math.max(84,H*.18)){el.style.visibility='hidden';continue}
+   t.y=y;used.push(t);el.style.visibility='visible';
+   el.style.opacity=String(clamp((range-d)/(range*.55),0,1));
+   el.style.transform='translate3d('+Math.round(x-w/2)+'px,'+Math.round(y-h)+'px,0)'
+ }
+}
 function launch(r,waiting=false){
  clearInterval(settleTimer);closeDialog();resetKeys();audioInit();
  race=r;race.serial=race.serial||token();savedAt=race.time;
- view.load(r.tr.id,r.id);view.grid(r);
+ view.load(r.tr.id,r.id);view.grid(r);prepareTags(r);
  $('field').textContent='/ '+(r.bots.length+1);$('shifts').hidden=!r.manual;
  $('peerName').hidden=!r.online;
  if(r.online)$('peerName').textContent='◆ '+r.bots[0].name+' · '+cars[r.bots[0].id][0];
@@ -267,7 +346,7 @@ function updateResults(){
  table.replaceChildren();
  ranks.forEach((v,i)=>{
    const row=document.createElement('div'),name=document.createElement('span'),when=document.createElement('b');
-   row.className='result'+(v===race?' me':'');name.textContent=(v===race?'Вы':v.name)+' · '+cars[v.id][0];
+   row.className='result'+(v===race?' me':'');name.textContent=(v===race?(v.name||'Вы'):v.name)+' · '+cars[v.id][0];
    when.textContent=v.dnf?'Сход':v.finish?fmt(v.finish):'На трассе';
    row.append(String(i+1),name,when);table.append(row)
  });
@@ -302,7 +381,7 @@ function switchCam(){
 function drawDrive(brake){
  view.drive(race,brake,profile.high);
  if(profile.high==='seat')drawInterior(view,race,$('interior'),race.time-Math.max(0,count));
- drawCrash(view,race,$('fireFX'),profile.high)
+ drawTags(race,profile.high)
 }
 function action(k){
  if(k==='pause'){if(state==='paused')resume();else pause();return}
@@ -321,7 +400,7 @@ window.addEventListener('keydown',e=>{
  if(e.altKey||e.ctrlKey||e.metaKey)return;
  const code=e.code;
  if(dialog==='keys'&&binding){e.preventDefault();if(!e.repeat)assignKey(code);return}
- if(code==='Escape'&&['keys','duel','resume'].includes(dialog)){shutdown();clearLink();closeDialog();return}
+ if(code==='Escape'&&['keys','duel','resume','pilot'].includes(dialog)){shutdown();clearLink();closeDialog();return}
  const k=actionOf(code);
  if(!k||state==='menu'||state==='finish')return;
  e.preventDefault();
@@ -365,8 +444,7 @@ function updateHud(){
  const label=count>0?String(Math.ceil(count)):r.time<.79?'СТАРТ':'';
  if($('signal').textContent!==label)$('signal').textContent=label;
  let hint='';
- if(burning(r,r.time))hint=r.time-r.hitAt<1.23?'Возгорание двигателя':'Восстановление болида';
- else if(r.stuck||Math.abs(r.angle)>1.45)hint='Вернуться на трассу  ↻  '+keyName(profile.keys.reset);
+ if(r.stuck||Math.abs(r.angle)>1.45)hint='Вернуться на трассу  ↻  '+keyName(profile.keys.reset);
  else if(r.hazard)hint=({mud:'Грязь',ice:'Гололёд',water:'Лужа'})[r.hazard]+' · скользко';
  else if(r.tr.fog>.02&&!r.fogs&&(count>0||r.time<5))hint='Включите противотуманки  '+keyName(profile.keys.fogs);
  else if(r.tr.id===6&&!r.lights&&(count>0||r.time<5))hint='Включите фары  '+keyName(profile.keys.lights);
@@ -429,14 +507,13 @@ function frame(now){
    }
  }
  if(race.online){
-   smoothRemote(dt);
    if(room?.start){
      const gap=(Date.now()-room.start)/1000-race.time;
      if(gap>.5)race.time+=gap-.5;
      pending=clamp(gap,0,.5)
    }else pending+=dt
  }else pending+=dt;
- while(pending>=1/120){race.tick(1/120,gas,brake,(held.right||0)-(held.left||0),!!held.hand);pending-=1/120}
+ while(pending>=1/120){if(race.online)smoothRemote(1/120);race.tick(1/120,gas,brake,(held.right||0)-(held.left||0),!!held.hand);pending-=1/120}
  if(race.online)broadcastPose();
  else if(race.time-savedAt>2){checkpoint();savedAt=race.time}
  if(!present&&!race.finished)return;

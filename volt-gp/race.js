@@ -67,7 +67,6 @@ function poolDepth(tr,s,x){
  return [0,0]
 }
 function raceGap(o,r){return wrap(o.s-r.s+r.tr.L*.5,r.tr.L)-r.tr.L*.5}
-function burning(o,t){return o.hitAt!=null&&t>=o.hitAt&&t-o.hitAt<2.6}
 // Arc length sampling keeps speed and wheel travel independent of the spline knots.
 for(const tr of circuits){
  const spline=new THREE.CatmullRomCurve3(tr.points.map(([x,z])=>new THREE.Vector3(x,0,z)),true);
@@ -101,7 +100,13 @@ for(const tr of circuits){
  const xs=ps.map(p=>p.x),zs=ps.map(p=>p.z);
  tr.minX=Math.min(...xs);tr.minZ=Math.min(...zs);tr.w=Math.max(...xs)-tr.minX;tr.h=Math.max(...zs)-tr.minZ;
 }
-const shoulderDrag=.93;
+const shoulderDrag=.62;
+// Half length, half width and forward centre offset of each body in metres.
+const footprints={
+ 8:[2.21,.92,.085],9:[2.52,1.12,.09],10:[2.51,1.08,.105],11:[2.51,1.08,.105],
+ 12:[2.51,1.10,.105],13:[2.58,1.08,.08],14:[2.58,1.10,.08],15:[2.58,1.12,.08],
+ 16:[2.58,1.14,.08],17:[2.51,1.12,.115]
+};
 const ratios=[0,.263,.402,.53,.648,.75,.848,.935,1];
 class Race {
  constructor(track,car,manual,laps=2,remote=null,host=true) {
@@ -122,55 +127,90 @@ class Race {
  reset(){
    this.x=0;this.slip=this.v=this.spin=this.dx=0;this.gear=1;this.stuck=false;
    this.head=-this.tr.at(this.s).yaw;this.impact=.22;this.shove=0;this.wall=null;
-   for(const o of this.bots){o.contact=null;o.avoidUntil=0}
+   for(const o of this.bots)o.avoidUntil=0;
+   this.contacts(1/120)
  }
- // Only high speed plus a strong normal impact causes a fire. Speeds are in m/s.
- ignite(normal){
-   if(this.finished||this.v<170/3.6||normal<85/3.6||this.time-(this.hitAt??-10)<4.5)return false;
-   this.hitAt=this.time;this.impact=1;this.v*=.08;this.gear=1;this.spin=this.shove=0;
-   return true
- }
- hardHit(o,diff,side){
-   if(this.finished||o.finish||o.dnf||diff<2.9||diff>4.35||Math.abs(side)>1.65||
-      burning(o,this.time))return false;
-   const close=this.v*Math.cos(this.angle)-o.v*Math.cos(o.angle||0);
-   if(!this.ignite(close))return false;
-   if(!o.remote){o.hitAt=this.time;o.v*=.16}
-   return true
- }
- // Retain a contact normal until the cars disengage. Use velocity impulses
- // and damped separation, never teleport a body on each physics step.
- contactWith(o,dt){
-   if(this.finished||o.finish||o.dnf||burning(this,this.time)||burning(o,this.time))return;
-   const gap=raceGap(o,this),side=this.x-o.x,L=Math.abs(gap),W=Math.abs(side);
-   let c=o.contact;
-   if(c&&(L>5.1||W>2.42||this.time>c.until)){o.contact=c=null}
-   if(L>=4.35||W>=1.95)return;
-   if(!c){
-     const front=L>3.64&&(W<1.65||4.35-L<1.95-W);
-     if(this.hardHit(o,gap,side))return;
-     const away=Math.sign(side)||(this.host?1:-1);
-     c=o.contact={front,dir:front?Math.sign(gap):away,away};
-     const force=front?Math.max(0,c.dir*(this.v-o.v)):Math.max(0,-away*(this.dx-o.dx));
-     this.impact=Math.max(this.impact,clamp(force*.009,0,.15));
-     if(!front)this.v*=1-clamp(force*.001,0,.024)
+ // Resolve a pair in world space. Test both oriented footprints, so the
+ // wings, flanks and nose still block contact during a spin or a drift.
+ contactWith(b,dt,a=this){
+   if(a.finished||a.finish||b.finish||b.dnf||a.dnf)return false;
+   const tr=this.tr,ds=Math.abs(b.s-a.s);
+   if(Math.min(ds%tr.L,tr.L-ds%tr.L)>12||Math.abs(a.x-b.x)>7.2)return false;
+   const A=this.body(a),B=this.body(b);
+   const dx=B.x-A.x,dz=B.z-A.z;
+   if(dx*dx+dz*dz>36)return false;
+   let depth=Infinity,nx=0,nz=0;
+   for(let i=0;i<4;i++){
+     const body=i<2?A:B,other=i<2?B:A;
+     const x=i%2?-body.fz:body.fx,z=i%2?body.fx:body.fz;
+     const d=dx*x+dz*z;
+     const overlap=(i%2?body.width:body.length)+other.length*Math.abs(other.fx*x+other.fz*z)
+        +other.width*Math.abs(other.fx*z-other.fz*x)-Math.abs(d);
+     if(overlap<=0)return false;
+     if(overlap<depth){
+       depth=overlap;
+       const dir=Math.sign(d)||(this.host?1:-1);
+       nx=x*dir;nz=z*dir
+     }
    }
-   c.until=this.time+.28;
-   if(!o.remote){o.avoidUntil=this.time+.66;o.avoid=-c.away}
-   // Each network client resolves only its own car. Remote poses remain
-   // authoritative and are interpolated separately.
-   if(c.front){
-     const approach=c.dir*(this.v-o.v);
-     const target=clamp((4.36-L)*7,0,3.8);
-     const impulse=Math.max(0,approach+target)*(1-Math.exp(-dt*57));
-     const share=o.remote?(c.dir>0?.89:.11):.54;
-     this.v=clamp(this.v-c.dir*impulse*share,0,this.top);
-     if(!o.remote)o.v=clamp(o.v+c.dir*impulse*(1-share),0,cars[o.id][4]/3.6);
-   }else{
-     const approach=-c.dir*(this.dx-o.dx);
-     const kick=clamp(approach+(2.01-W)*12,0,28)*(1-Math.exp(-dt*52));
-     this.shove=clamp((this.shove||0)+c.dir*kick*.5,-12,12);
-     if(!o.remote)o.shove=clamp((o.shove||0)-c.dir*kick*.5,-12,12)
+   const approach=(A.vx-B.vx)*nx+(A.vz-B.vz)*nz;
+   // The correction acts only along the contact normal. If the wall
+   // traps one vehicle, apply the rest to the free one.
+   const separate=(o,body,d)=>{
+     const x=o.x,s=o.s,side=(nx*body.at.rx+nz*body.at.rz),ahead=nx*body.at.rz-nz*body.at.rx;
+     o.x=clamp(x+d*side,-10.55,10.55);
+     o.s=clamp(s+d*ahead/body.scale,0,this.end);
+     return ((o.x-x)*side+(o.s-s)*body.scale*ahead)
+   };
+   const offset=depth+.001;
+   const moved=-separate(a,A,-offset*.5);
+   const rest=offset-moved-separate(b,B,offset-moved);
+   if(rest>.0001)separate(a,A,-rest);
+   if(approach>0){
+     const impulse=approach*(approach>3?.565:.5);
+     const push=(o,body,force)=>{
+       const side=force*(nx*body.at.rx+nz*body.at.rz),ahead=force*(nx*body.at.rz-nz*body.at.rx);
+       const long=o===this?Math.cos(this.angle+this.slip):o.remote?Math.cos(o.angle):1;
+       const dv=ahead*long+side*(o===this?Math.sin(this.angle+this.slip):o.remote?Math.sin(o.angle):0);
+       o.v=clamp(o.v+dv,0,cars[o.id][4]/3.6);
+       o.shove=clamp((o.shove||0)+side,-19,19);
+       o.dx=clamp(o.dx+side,-112,112)
+     };
+     push(a,A,-impulse);push(b,B,impulse);
+     if(b.remote&&approach>2){
+       // Don't apply the same hit twice when pre-impact poses arrive late.
+       b.push={at:this.time,v:b.v,dx:b.dx,ds:b.v*Math.cos(b.angle)/B.scale}
+     }
+     if(a===this)this.impact=Math.max(this.impact,clamp(approach*.009,0,.4))
+   }
+   if(a===this&&!b.remote){
+     b.avoidUntil=this.time+.66;
+     b.avoid=Math.sign(b.x-a.x)||(a.x>0?-1:1)
+   }
+   return true
+ }
+ body(o){
+   const at=this.tr.at(o.s,o.x),local=o===this;
+   const angle=local?this.angle:o.remote?o.angle:(o.bodyTurn||0)*.012+(o.drift||0);
+   const heading=angle-at.yaw,fx=Math.sin(heading),fz=-Math.cos(heading);
+   const [length,width,offset]=footprints[o.id];
+   const scale=1-clamp(this.tr.curve(o.s)*o.x,-.32,.32);
+   const along=local?o.v*Math.cos(angle+o.slip):o.remote?o.v*Math.cos(angle):o.v*scale*Math.cos((o.drift||0)*.81);
+   return {x:at.x+fx*offset,z:at.z+fz*offset,fx,fz,length,width,at,scale,
+     vx:at.rx*o.dx+at.rz*along,vz:at.rz*o.dx-at.rx*along}
+ }
+ contacts(dt){
+   // A push may create a second contact in a tightly packed group.
+   const bots=this.bots;
+   for(let pass=0;pass<6;pass++){
+     let touched=false;
+     for(let i=0;i<bots.length;i++){
+       const b=bots[i];
+       if(b.finish||b.dnf)continue;
+       for(let j=0;j<i;j++)if(this.contactWith(b,dt,bots[j]))touched=true;
+       if(this.contactWith(b,dt))touched=true
+     }
+     if(!touched)break
    }
  }
  // Discard the incoming normal component once, retain tangential speed
@@ -181,11 +221,8 @@ class Race {
      this.x=sign*10.55;
      if(!this.wall||this.wall.sign!==sign){
        const normal=Math.max(0,sign*this.dx),along=this.v*Math.cos(this.head+at.yaw+this.slip);
-       const severe=this.ignite(normal);
-       if(!severe){
-         this.impact=Math.max(this.impact,Math.min(.48,normal*.015));
-         this.v=Math.min(this.v,Math.hypot(along*.975,normal*.22))
-       }
+       this.impact=Math.max(this.impact,Math.min(.48,normal*.015));
+       this.v=Math.min(this.v,Math.hypot(along*.975,normal*.22))
        this.wall={sign,at:this.time,angle:Math.atan2(-sign*Math.max(.45,normal*.19),Math.max(2,Math.abs(along)))};
        this.shove=-sign*Math.min(3.2,normal*.17);
        this.spin=this.slip=0
@@ -204,6 +241,12 @@ class Race {
  }
  tick(dt,gas,brake,steer,hand=false) {
    if(this.finished)return;
+   // Keep relative travel below the narrowest car width even at 385 km/h.
+   if(dt>1/120){
+     const steps=Math.ceil(dt*120);
+     for(let i=0;i<steps;i++)this.tick(dt/steps,gas,brake,steer,hand);
+     return
+   }
    this.time+=dt;
    this.shift=Math.max(0,this.shift-dt);this.impact=Math.max(0,this.impact-3*dt);
    const {tr,top,cfg}=this,at=tr.at(this.s),k=tr.curve(this.s);
@@ -231,7 +274,6 @@ class Race {
    const acceleration=hand?-21:brake?-28*clamp(grip,.48,1.12):gas?(this.shift>0?-.3:this.v<cap?drive:0):-3.8;
    const drag=off?shoulderDrag:mud?.84:water?.11+.31*flood:ice?.08:0;
    this.v=clamp(this.v+dt*(acceleration-drag*this.v),0,cap);
-   if(burning(this,this.time))this.v=Math.max(0,this.v-40*dt);
    this.steer+=(steer-this.steer)*Math.min(1,dt*(steer?11:16));
    const yawRate=Math.min(1.74,58*grip/Math.max(1,this.v))*(hand?1.46:1);
    const steerRate=this.steer*yawRate*clamp(this.v/10,.38,1);
@@ -246,7 +288,7 @@ class Race {
    this.barrier(dt,at);
    this.s=Math.max(0,this.s+this.v*dt*Math.cos(heading)/(1-clamp(k*this.x,-.32,.32)));
    if(!this.online)this.ai(dt,this.time);
-   else for(const o of this.bots)if(o.stamp)this.contactWith(o,dt);
+   else this.contacts(dt);
    this.place=1+this.bots.filter(o=>!o.dnf&&(o.finish||o.s>this.s||(o.remote&&!this.host&&o.s===this.s))).length;
    if(this.s>=this.lap*tr.L){
      this.lastLap=this.time-this.lapStart;this.best=Math.min(this.best,this.lastLap);this.lapStart=this.time;
@@ -260,7 +302,6 @@ class Race {
    const {tr}=this;
    for(const [i,o] of this.bots.entries()){
      if(o.finish||o.remote)continue;
-     if(burning(o,now)){o.v=Math.max(0,o.v-30*dt);o.s+=o.v*dt;continue}
      const cfg=cars[o.id],pace=o.skill,grip=tr.grip*cfg[6];
      const k=tr.curve(o.s),ahead=tr.curve(o.s+13),entry=tr.curve(o.s+43);
      const surface=gripAt(tr,wrap(o.s,tr.L),o.x);
@@ -328,9 +369,9 @@ class Race {
      o.x=clamp(o.x+o.dx*dt,-9.45,9.45);
      if(Math.abs(o.x)>7.55)o.v*=Math.exp(-dt*shoulderDrag);
      o.s+=o.v*dt*Math.cos(o.drift*.81);
-     if(o.s>=this.end){o.s=this.end;o.finish=now;continue}
-     this.contactWith(o,dt)
    }
+   this.contacts(dt);
+   for(const o of this.bots)if(!o.finish&&!o.remote&&o.s>=this.end){o.s=this.end;o.finish=now}
  }
  standings(){
    return [this,...this.bots].sort((a,b)=>Number(!!a.dnf)-Number(!!b.dnf)||(a.finish||Infinity)-(b.finish||Infinity)||b.s-a.s||Number(b===this?this.host:!this.host)-Number(a===this?this.host:!this.host))
