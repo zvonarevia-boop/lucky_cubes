@@ -250,7 +250,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
     team.forEach((v,i)=>{
 
       let fg=ink,bg='';
-      if(kind==='papaya'&&[9,10,7].includes(i))fg='#161820';
+      if(kind==='papaya'&&[1,9,10,7].includes(i))fg='#161820';
       if(kind==='silver'&&[0,1,3,6,7,8,10].includes(i))fg='#101821';
       if(old&&[4,5].includes(i)){fg='#110f10';bg=ink}
       if(v==='MICHELIN')bg='#1a3281';
@@ -640,7 +640,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
     const extra=spec*.024;
     shell(body,[[-.56,.258,.302,.476,.515*x],[-.485,.304,.238,.576,.532*x],[-.27,.33,.199,.613+extra,.531*x],[.04,.342,.179,.623+extra,.524*x],[.43,.322,.155,.596,.514*x],[.77,.273,.139,.532,.462*x],[1.12,.224,.128,.454,.352*x],[1.56,.127,.144,.364,.26*x],[1.875,.079,.16,.297,.169*x]],.54);
     egg(cf,.54*x,.407,-.559,.21,.078,.027);
-    if(spec===1){
+    if(spec===1&&kind!=='will'){
       shell(trim,[[-.395,.018,.553,.606,.544*x],[-.27,.086,.596,.643,.54*x],[.04,.082,.625,.654,.51*x],[.43,.052,.56,.61,.471*x],[.77,.013,.501,.54,.39*x]]);
       box(trim,.983*x,.287,-2.324,.08,.019,.485,-.069);
     }
@@ -649,7 +649,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
       box(trim,.78*x,.212,-2.28,.071,.019,.424,-.295);
     }
     shell(trim,[[-.483,.01,.46,.51,.832*x],[-.27,.016,.476,.539,.85*x],[.04,.015,.496,.55,.853*x],[.43,.019,.443,.493,.825*x],[.77,.026,.338,.41,.725*x],[1.22,.013,.21,.233,.509*x]]);
-    if(kind!=='audi')decal(.876*x,.392,-.073,.559,.138,0,x*Math.PI/2,[264,132,744,240]);
+    if(kind!=='audi'&&lod)decal(.876*x,.392,-.073,.559,.138,0,x*Math.PI/2,[264,132,744,240]);
     box(cf,.865*x,.141,.32,.034,.101,1.9);
     box(trim,.884*x,.164,.269,.006,.02,1.613);
     if(!lod)for(let i=0;i<6;i++)box(cf,.515*x,.616+extra-.009*i,.205+.048*i,.245,.016,.019,.07,x*.13);
@@ -705,7 +705,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
         }
         box(trim,0,.958,2.437,1.011,.036,.05)
       }
-      if(kind==='papaya'||kind==='will')box(cf,d*.583,.443,.228,.56,.331,.935,.24);
+      if(kind==='papaya')shell(cf,[[.208,.058,.33,.567,.771*d],[.338,.123,.261,.573,.733*d],[.661,.121,.254,.501,.665*d],[.91,.039,.316,.455,.56*d]],.61);
       if(kind==='silver')rod(trim,[d*.822,.562,-.36],[d*.845,.516,.477],.026);
       if(kind==='papaya')box(body,d*.609,.224,-2.151,.741,.028,.132,-.13)
     }
@@ -776,8 +776,8 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
         rod(metal,[d*.324,.617,.718],[d*.476,.427,.784],.009);
       }else if(old){
         top(16,d*.635,.579,.515,.186,.155);
-        wrapSide(19,-2.38,d,-.754,.344,.22,.038);
-        if(d===-1)both(17,.854,.158,.393,.229,.056);
+        wrapSide(19,-2.38,d,-.457,.308,.32,.052);
+        if(d===-1)both(17,.854,.353,.676,.177,.062);
         top(18,d*.725,.173,-2.194,.232,.057,-.126);
         for(let j=0;j<5;j++){
           const z=.89+j*.134;
@@ -797,7 +797,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
       }else if(['spark','gravity','env'].includes(kind)){
         wrapSide(16,-.935,d,-.504,.254,.252,.057);
         wrapSide(17,-.935,d,.812,.268,.298,.05);
-        wrapSide(18,.237,d,.542,.735,.255,.052);
+        wrapSide(18,.237,d,.418,.693,.221,.042);
         skin(19,-.724,d,.397,d*.571,.422,.079);
         if(kind==='spark'){
           skin(0,-.724,d,-.063,d*.515,.514,.139);
@@ -812,11 +812,24 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
         for(let j=0;j<8;j++)box(cf,d*.905,.314+j*.031,.967,.079,.011,.147,.12)
       }else{
         const blue=kind==='will',pap=kind==='papaya',red=kind==='audi';
-        wrapSide(16,-.56,d,.48,.317,.32,.067);
-        wrapSide(17,-.56,d,.436,.252,.237,.04);
-        wrapSide(18,-2.63,d,-.736,.292,.315,.054);
-        wrapSide(19,.115,d,.633,.668,.289,.056);
-        if(blue)skin(0,-.56,d,-.057,d*.525,.518,.153);
+        if(!red)wrapSide(1,-.56,d,-.062,.375,.503,.133,.006);
+        if(red){
+          // Separate the four rings from both captions.
+          wrapSide(16,.115,d,.93,.579,.31,.06);
+          wrapSide(17,.115,d,.91,.506,.227,.044);
+        }else if(pap){
+          wrapSide(16,.208,d,.479,.302,.25,.051,.009);
+          tag(17,.891*d,.145,.186,.424,.044,0,d*Math.PI/2)
+        }else{
+          wrapSide(16,-.56,d,.467,.371,.305,.068);
+          wrapSide(17,-.56,d,.431,.304,.248,.041)
+        }
+        wrapSide(18,-2.63,d,-.643,.285,.255,.051);
+        wrapSide(19,.115,d,kind==='silver'?.414:.609,.672,.251,.049);
+        if(blue){
+          skin(11,-.56,d,-.178,d*.519,.425,.091);
+          skin(0,-.56,d,.03,d*.514,.49,.136);
+        }
         if(red){
           skin(3,-.56,d,-.115,d*.552,.39,.188);
           for(let j=0;j<3;j++)box(trim,d*.61,.128+j*.063,-2.467+j*.157,.772,.023,.174,-.265-j*.06,.047*d);
@@ -886,14 +899,14 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
         if(blue)top(0,d*.597,.274,-2.141,.713,.114,.38);
         if(!red)top(ag?8:blue?11:12,d*.593,.218,-2.289,.659,.099,.311);
         if(blue){
-          if(lod)top(5,d*.539,.688,.102,.47,.095,-.063);top(11,d*.566,.699,-.26,.439,.092,-.041);
+          if(lod){top(5,d*.539,.688,.102,.47,.095,-.063);top(11,d*.566,.699,-.26,.439,.092,-.041)}
           wrapSide(7,-2.63,d,-.847,.453,.32,.074);
           tag(8,d*.889,.218,-.285,.353,.068,0,d*Math.PI/2);
-          tag(9,d*.876,.37,.474,.143,.143,0,d*Math.PI/2);
+          wrapSide(9,-.56,d,.218,.36,.117,.117,.008);
           tag(10,d*.298,.573,-.07,.103,.097,0,d*Math.PI/2)
         }
         if(pap){
-          tag(0,d*.886,.399,.47,.297,.087,0,d*Math.PI/2);
+          wrapSide(0,.208,d,.468,.402,.285,.106,.007);
           if(lod)top(7,d*.507,.699,-.22,.381,.097);
           tag(8,1.035*d,.246,-2.211,.175,.057,0,d*Math.PI/2);
           tag(9,.565*d,.942,2.214,.375,.066,0,d*Math.PI/2)
@@ -901,7 +914,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
         if(ag){
           wrapSide(7,-2.63,d,.23,.39,.178,.057);
           if(!lod)for(let row=0;row<5;row++)for(let j=0;j<9-row;j++){
-            const z=.69+j*.059+.025*(row%2),y=.58+.054*row;
+            const z=.789+j*.053+.025*(row%2),y=.58+.054*row;
             if(y>.992-.37*(z-.65))continue;
             const x=d*(.177-(z-.69)*.105);
             for(let a=0;a<3;a++)rod(white,[x,y,z],[x,y+.016*Math.cos(a*tau/3),z+.016*Math.sin(a*tau/3)],.0026)
