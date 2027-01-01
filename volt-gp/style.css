@@ -276,3 +276,75 @@ nav{gap:2.2vw}#lobby svg{color:#ff4656}
 
 
 #dialog .quality + .quality{margin-top:.65em}
+/* Championship and workshop */
+.es{background:linear-gradient(#c82032 25%,#ffd048 25%,#ffd048 75%,#c82032 75%)}
+.no{background:linear-gradient(90deg,transparent 28%,#153350 28% 40%,transparent 40%),linear-gradient(transparent 40%,#153350 40% 60%,transparent 60%),linear-gradient(90deg,transparent 23%,white 23% 45%,transparent 45%),linear-gradient(transparent 32%,white 32% 68%,transparent 68%),#d22938}
+.es,.no{display:inline-block;width:1.6em;height:1.07em;border-radius:2px;box-shadow:0 1px 7px #0003}
+#stageInfo{display:flex;align-items:center;gap:.45em;font-size:.89em;color:#e3eafa;margin-top:1.2vh}
+#stageInfo b{color:#ff435a}#stageInfo i{font-size:.87em}
+#raceInfo .setup{margin-top:2.4vh}
+#best{max-width:38vw}
+.locked canvas{filter:grayscale(.85) brightness(.66)}
+.card .padlock{position:absolute;right:9%;bottom:14%;color:#fff;width:1.15em;height:1.15em}
+#careerResult>b{display:block;color:var(--gold);margin-bottom:.28em}
+.rankPanel{padding:.75em .86em;background:linear-gradient(120deg,#263040,#1c2335);border:1px solid #ffffff1a;border-radius:10px;margin-bottom:.62em}
+.rankPanel>div:first-child{display:flex;justify-content:space-between;font-size:.95em}
+.rankPanel b{color:#ffda80;font:1em var(--font)}
+.rankPanel .meter{margin:.5em 0 .24em;height:.27em}
+.rankPanel .meter div{background:linear-gradient(90deg,#ff7c42,#ffdb60)}
+.rankPanel small{color:#c1ccdc;font-size:.8em}
+#pit{position:absolute;top:calc(var(--bar) + 2.2vh + env(safe-area-inset-top));left:var(--pad);width:min(37vw,54vh);bottom:26.8vh;display:flex;flex-direction:column;z-index:2;min-height:0}
+#pit h1{font-size:min(3.65vw,5.75vh);margin:.15em 0}
+#pitStats{font-size:.84em;color:#d3ddec;margin-bottom:1.18vh}
+#pitTabs{display:flex;gap:.3em;padding:.24em;background:#070e19bc;border:1px solid #ffffff25;border-radius:.72em}
+#pitTabs button{flex:1;font-size:.9em;padding:.62em 0;border-radius:.48em;color:#c7d0de;font-weight:650}
+#pitTabs .active{color:#121724;background:white}
+#partsList{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:.2em .72em .58em;background:linear-gradient(108deg,#0b1425de,#141e2ec9);border-radius:.7em;margin-top:.56em}
+#partsList,#partsList *{touch-action:pan-y}
+.component,.component button,.paintRow,.paintRow label,.paintTools,.stickers,.stickerRow{display:flex;align-items:center;gap:.54em;justify-content:space-between}
+.component{border-bottom:1px solid #ffffff24;padding:.61em 0;font-size:.91em}
+.component small{color:#c4cddd;font-size:.84em;margin-top:.28em;display:block}
+.component em{font:normal .91em var(--font);color:#89dbff;margin-left:.72em}
+#partsList p{font-size:.78em;line-height:1.4;margin:.65em 0 .12em;color:#c6d5e4}
+.component button,#partsList .paintTools button,.stickers label,.stickerRow button{justify-content:center;border-radius:.56em;background:#26344a;font-weight:750;border:1px solid #fff2;padding:.57em .65em;white-space:nowrap;min-width:6.4em;font-size:.92em;cursor:pointer}
+.component button:enabled:hover,.paintTools button:hover,.stickerRow button:hover,.stickers label:hover{background:#465772}
+.component button:disabled{opacity:.6;cursor:default}
+.component .coin{font-size:.86em}
+.paintRow,.paintTools,.stickers,.stickerRow{margin-top:.64em;font-size:.92em}
+.paintRow label,.paintTools button{flex:1}
+.paintRow input{width:3.5em;height:2.25em;border-radius:.35em;border:0;padding:0;background:none;cursor:pointer}
+.stickers input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.stickers label:focus-within{outline:2px solid #fff}
+#letter{flex:1;background:#060c18;border:1px solid #ffffff4a;border-radius:.44em;min-width:0;padding:.6em;color:white;user-select:text;-webkit-user-select:text;font:inherit}
+#vinylSample{min-width:0;width:58%;border-radius:.35em}
+#partsList .paintTools #applyStyle{background:#e9293f}
+#nitro{position:absolute;z-index:2;bottom:calc(6vh + var(--unit)*1.12 + env(safe-area-inset-bottom));right:calc(max(3.6vw,env(safe-area-inset-right)) + var(--unit)*2 + 2.3vw);display:grid;grid-template-columns:1.6em 1fr;gap:.25em .4em;border:1px solid #70ddff91;background:#091831e8;border-radius:.7em;padding:.73em .8em;color:#a6f2ff;font:normal min(1.02vw,1.76vh) var(--font)}
+#nitro svg{grid-row:span 2;width:1.6em;height:1.6em}
+#nitro b{font:600 .85em Onest;color:white}
+#nitro i{display:block;width:100%;height:.42em;border-radius:4px;background:#ffffff27}
+#nitro #tank{transform-origin:0 0;background:#51e3ff;box-shadow:0 0 7px #27cbff}
+#nitro.cooling #tank{background:#8da1bf}
+#boostFX{pointer-events:none;position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse,transparent 56%,#00bfff21 77%,#14baff72);transition:opacity .22s}
+.boosting #boostFX{opacity:1}.boosting #nitro{background:#074c72;box-shadow:0 0 2em #00bfff7d}
+header nav{gap:1.55vw}
+@media(min-aspect-ratio:1/1) and (max-width:1130px){header nav{gap:1.3vw}header nav button{gap:.32em;font-size:.95em}#pilotName{max-width:4.7em}}
+@media(min-aspect-ratio:1/1) and (max-width:980px){header nav svg{display:none}header nav{gap:1.7vw}}
+@media(max-height:570px) and (orientation:landscape){
+ #pit{top:15vh;bottom:28vh;width:40vw}#pit .over{display:none}#pit h1{font-size:4.8vh}
+ .component{font-size:.88em;padding:.42em 0}#partsList{margin-top:.25em}
+ #stageInfo{margin-top:.65vh}#raceInfo .setup{margin-top:1.62vh}
+ #carInfo .spec{margin:.34em 0}#carInfo .meter{height:3px}
+ #nitro{font-size:2.56vh}#nitro b{display:none}
+}
+@media(max-aspect-ratio:1/1){
+ header nav{gap:.3em}header nav svg{display:none}header nav button{font-size:.91em}#pilotName{max-width:5.1em}
+ #best{max-width:100%}#stageInfo{justify-content:center;font-size:.84em}
+ #pit{left:var(--pad);right:var(--pad);width:auto;top:calc(15vh + env(safe-area-inset-top));bottom:58vh;display:grid;grid-template-columns:40% 1fr;grid-template-rows:auto auto 1fr;gap:.2em .74em}
+ #pit .over{display:none}#pit h1{font-size:min(4vw,2.4vh)}#pitStats{font-size:.77em;grid-row:2;line-height:1.38}
+ #pitTabs{grid-row:1/3;grid-column:2;align-self:center;gap:.05em;padding:.22em}
+ #pitTabs button{font-size:.78em}
+ #partsList{grid-column:1/3;grid-row:3;min-height:0;margin:0;text-align:left}
+ .component{padding:.45em .2em;font-size:.94em}.component small{margin-top:.12em}
+ #nitro{bottom:calc(5vh + env(safe-area-inset-bottom) + var(--unit)*1.51);right:auto;left:2vw;font-size:min(2.77vw,1.45vh)}
+ #nitro b{display:none}#carInfo .meter{height:2px}#carInfo .spec{margin:.23em 0}
+}

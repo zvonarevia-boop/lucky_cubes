@@ -93,13 +93,13 @@ function buildWeather(root,tr) {
  const time={value:0},motion={value:new T.Vector3()},spray={value:new T.Vector4()},sprayHue={value:new T.Color()};
  const rand=randomSource(711+tr.id),layers=[];
  root.userData.time=time;
- const uniforms={uTime:time,uMotion:motion,uSpray:spray,uHue:sprayHue,uHaze:{value:new T.Color(tr.haze)}};
+ const uniforms={uSurface:{value:new T.Vector2()},uTime:time,uMotion:motion,uSpray:spray,uHue:sprayHue,uHaze:{value:new T.Color(tr.haze)}};
  function layer(name,total,vs,fs){
    const g=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1));
    const seeds=new Float32Array(total*4);for(let i=0;i<seeds.length;i++)seeds[i]=rand();
    g.instanceCount=total;g.setAttribute('seed',new T.InstancedBufferAttribute(seeds,4));
    const mat=new T.ShaderMaterial({uniforms,transparent:true,side:T.DoubleSide,depthTest:true,depthWrite:false,
-    vertexShader:`attribute vec4 seed;uniform float uTime;uniform vec3 uMotion;uniform vec4 uSpray;
+    vertexShader:`attribute vec4 seed;uniform float uTime;uniform vec3 uMotion;uniform vec4 uSpray;uniform vec2 uSurface;
     varying vec2 st;varying float opacity;
     void main(){st=uv;opacity=1.;${vs}}`,
     fragmentShader:`varying vec2 st;varying float opacity;uniform vec3 uHaze,uHue;uniform float uTime;
@@ -154,25 +154,34 @@ function buildWeather(root,tr) {
       gl_Position=projectionMatrix*viewMatrix*vec4(p.x,.048,p.y,1.);`,
      `float a=1.-smoothstep(.025,.076,abs(length(st-.5)-.38));gl_FragColor=vec4(vec3(.57,.76,.98),a*opacity);`)
  }
- const plume=layer('Wheel spray',360,`
-     float life=fract(seed.w+uTime*2.15);
+ const plume=layer('Wheel spray',680,`
+     float life=fract(seed.w+uTime*(1.9+seed.x*.48));
      vec2 forward=vec2(sin(uSpray.z),-cos(uSpray.z)),side=vec2(-forward.y,forward.x);
-     vec2 p=uSpray.xy+side*sign(seed.x-.5)*(.82+life*seed.y*1.4)-forward*(1.68+life*(1.87+seed.z*3.3));
-     vec4 mv=viewMatrix*vec4(p.x,.08+life*(1.-life)*(seed.y*3.5+.5)*max(1.,uSpray.w),p.y,1.);
-     mv.xy+=position.xy*(.025+life*seed.x*.36)*max(1.,uSpray.w);
-     opacity=(1.-life)*uSpray.w*.59;
+     float mud=step(.5,uSurface.x);
+     float fan=sign(seed.x-.5);
+     float force=max(.25,uSpray.w*(1.+fan*uSurface.y*.33));
+     float wheel=mix(1.63,-1.34,step(.67,seed.z)*step(.62,force));
+     vec2 p=uSpray.xy+side*fan*(.82+life*(.38+seed.y*1.55)*force)-forward*(wheel+life*(1.87+seed.z*3.3));
+     vec4 mv=viewMatrix*vec4(p.x,.08+life*(1.-life)*(seed.y*3.8+.65)*force,p.y,1.);
+     mv.xy+=position.xy*mix(vec2(.019,.032),vec2(.17,.13),step(.73,seed.y)*(1.-mud))*max(.65,force)*(.44+life);
+     mv.xy+=position.xy*mud*seed.z*.059;
+     opacity=clamp((1.-life)*force*(.76+mud*.38),0.,1.);
      gl_Position=projectionMatrix*mv;`,`
-     float a=max(0.,1.-length(st-.5)*2.);gl_FragColor=vec4(uHue,a*opacity);`);
+     float a=1.-smoothstep(.15,.5,length(st-.5));gl_FragColor=vec4(uHue*(1.15-st.y*.33),a*opacity);`);
  plume.visible=false;
  root.userData.advance=(t,r,car,q=1)=>{
    time.value=t;
    const speed=r?.v||0,head=r?.head||0;
    motion.value.set(speed*Math.sin(head),0,-speed*Math.cos(head));
-   const mud=r?.hazard==='mud'||Math.abs(r?.x||0)>7.55;
-   plume.visible=!!(speed>4&&(mud||tr.precip||r.hazard||r.hand));
+   const pulse=r?.splash,tail=pulse?clamp(1-(t-pulse.at)/.55,0,1):0;
+   const mud=r?.hazard==='mud'||Math.abs(r?.x||0)>7.55||!!(tail&&pulse.mud);
+   plume.visible=!!(speed>4&&(mud||tr.precip||r.hazard||r.hand||tail));
    if(plume.visible){
-     spray.value.set(car.x,car.z,head,Math.min(1,speed/27)*(r.hazard==='water'?1+Math.min(1.25,speed/46):mud||r.hazard||r.hand?1:.49));
-     sprayHue.value.set(mud?0x93603d:0xc2dcf6)
+     const strength=r.hazard==='water'?1.55:r.hazard==='mud'?1.12:mud||r.hazard||r.hand?.8:tr.precip?.43:0;
+     const force=Math.min(1,speed/27)*(strength+tail*(pulse?.power||0)*1.12);
+     spray.value.set(car.x,car.z,head,force);
+     uniforms.uSurface.value.set(mud?1:0,(pulse?.bias||0)*tail);
+     sprayHue.value.set(mud?0x9b6442:0xc2dcf6)
    }
    for(const [mesh,total] of layers)mesh.geometry.instanceCount=Math.floor(total*Math.min(1,q*q+.13))
  }

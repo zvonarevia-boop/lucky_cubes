@@ -83,7 +83,7 @@ function panorama(index,thumb=false,maxWidth=8192){
  }
  glow(c,sun,sy,510,dusk?'#ffaf4288':'#fff5b590');glow(c,sun,sy,184,'#fff6ced6');
  c.fillStyle='#fffee9';c.beginPath();c.ellipse(sun,sy,(dusk?43:23)*(thumb?1:w/6144),dusk?43:23,0,0,tau);c.fill();
- if(tr.id===5||tr.id===3||tr.id===7){
+ if(tr.id===5||tr.id===3||tr.id===7||tr.id===9){
    c.fillStyle=grad(c,0,0,0,835,...tr.sky);c.fillRect(0,0,w,835);
    for(let j=0;j<(thumb?35:220);j++){
      const x=rand()*w,y=420+rand()*243,s=110+rand()*245;

@@ -4,6 +4,12 @@
 let room=null;
 const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 const cleanName=s=>String(s||'').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,16);
+// Personal photo data never goes to the peer or signalling service.
+function publicStyle(p={}){
+ const out={led:!!p.led,rims:!!p.rims,letter:typeof p.letter==='string'?p.letter.slice(0,14):''};
+ for(const k of ['paint','trim'])if(typeof p[k]==='string'&&/^#[a-f0-9]{6}$/i.test(p[k]))out[k]=p[k];
+ return out
+}
 const invitation=()=>/^#duel=([0-9a-f]{32})$/.exec(location.hash)?.[1];
 function clearLink(){if(invitation())history.replaceState(null,'',location.pathname+location.search)}
 function setStatus(msg){if($('connection'))$('connection').textContent=msg}
@@ -64,7 +70,7 @@ function connectDuel(code,host,pilot){
    if(m.k==='hello'&&!q.remote){
      const x=m.pilot;
      if(!x||!selectable.includes(x.id))return;
-     q.remote={name:cleanName(x.name)||'Пилот',id:x.id};
+     q.remote={name:cleanName(x.name)||'Пилот',id:x.id,style:publicStyle(x.style||{})};
      if(!host){
        if(!Number.isInteger(x.track)||!circuits[x.track]||![2,3,4,5].includes(x.laps))return;
        q.pilot.track=x.track;q.pilot.laps=x.laps
@@ -94,7 +100,7 @@ function connectDuel(code,host,pilot){
    o.remoteTime=Number.isFinite(m.time)?m.time:race.time;
    o.forward=Number.isFinite(m.forward)?clamp(m.forward,-155,155):v*Math.cos(a);
    o.sideways=Number.isFinite(m.sideways)?clamp(m.sideways,-110,110):0;
-   Object.assign(o,{toS:clamp(s,0,race.end),toX:clamp(x,-10.6,10.6),v:clamp(v,0,110),toAngle:clamp(a,-Math.PI,Math.PI),brake:!!brake,lights:!!lights,fogs:!!fogs,stamp:Date.now()});
+   Object.assign(o,{toS:clamp(s,0,race.end),toX:clamp(x,-10.6,10.6),v:clamp(v,0,131),toAngle:clamp(a,-Math.PI,Math.PI),brake:!!brake,lights:!!lights,fogs:!!fogs,stamp:Date.now()});
    if(finish>0&&s>=race.end-.1){
      o.finish=finish;o.s=race.end;o.v=0;
      if(state==='finish')updateResults()
@@ -187,9 +193,10 @@ function duelScreen(code=invitation()){
    audioInit();setPilotName($('nickname').value);
    const name=profile.nick||(host?'Пилот 1':'Пилот 2');
    id=+$('duelCar').value;manual=!!$('duelShift').selectedIndex;
+   if(host&&blocked(profile.track,id)){setStatus(blocked(profile.track,id));return}
    $('dialog').querySelector('.form').hidden=true;btn.hidden=true;
    setStatus('Подключение…');
-   connectDuel(link,host,{name,id,manual,track:profile.track,laps:profile.laps})
+   connectDuel(link,host,{name,id,style:publicStyle(partsFor(id)),manual,track:profile.track,laps:profile.laps})
  }
 }
 function showPair(){
@@ -201,6 +208,8 @@ function showPair(){
    let v=document.createElement('b');v.textContent=cars[p.id][0];el.append(v);$('pair').append(el)
  }
  setStatus(circuits[q.pilot.track].name+' · '+lapLabel(q.pilot.laps)+' · '+(q.channel.local?'Локально':'WebRTC')+' · '+(q.host?(q.ready?'Соперник готов':'Ждём готовности друга'):(q.ready?'Ждём старта':'Соединение установлено')));
+ const lock=blocked(q.pilot.track,q.pilot.id);
+ if(lock){setStatus(circuits[q.pilot.track].name+' · '+lock);b.hidden=true;return}
  b.hidden=false;b.disabled=q.host?!q.ready:q.ready;
  b.textContent=q.host?'Общий старт':q.ready?'Готов ✓':'Готов к старту';
  b.onclick=()=>{
@@ -209,6 +218,7 @@ function showPair(){
  }
 }
 function warmup(q){
+ if(blocked(q.pilot.track,q.pilot.id))return;
  q.racing=true;clearLink();
  launch(new Race(q.pilot.track,q.pilot.id,q.pilot.manual,q.pilot.laps,q.remote,q.host),true);
  $('signal').textContent='';$('hint').textContent='Готовим общий старт…';

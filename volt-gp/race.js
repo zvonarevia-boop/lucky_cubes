@@ -16,27 +16,59 @@ const cars={
  16:['Papaya 4','#ff8117','#20232c',4,361,15.6,1.21,6500,'papaya','McLaren'],
  17:['Bolide X','#1181cb','#101622',16,385,16.3,1.245,8300,'hyper','BOLIDE']
 };
+// Boost duration (s), additional acceleration (m/s²), and launch response.
+// The short, hard bursts and the long tanks need different braking points.
+const drives={
+ 8:[3.1,5.8,.82],9:[3.8,6.7,.87],10:[4.6,7.4,.93],11:[4.1,8.6,.98],
+ 12:[5.2,8.1,1.05],13:[4.4,9.9,1.10],14:[5.5,9.4,1.16],
+ 15:[4.8,11.8,1.22],16:[5.9,11.4,1.29],17:[6.3,13.3,1.35]
+};
+for(const id of Object.keys(cars))cars[id][7]=Math.round(cars[id][7]*1.4);
+function tuned(id,parts={}){
+ const c=cars[id].slice(),[tank,power,start]=drives[id];
+ const level=k=>clamp(Math.trunc(+parts[k]||0),0,3);
+ c[4]+=level('motor')*7;c[5]*=1+.052*level('motor');c[6]*=1+.052*level('tyres');
+ if(/^#[0-9a-f]{6}$/i.test(parts.paint))c[1]=parts.paint;
+ if(/^#[0-9a-f]{6}$/i.test(parts.trim))c[2]=parts.trim;
+ return Object.assign(c,{tank,power,start:start*(1+level('tyres')*.04),sound:level('sound'),sub:!!parts.sub})
+}
+function launchFactor(cfg,v){return mix(cfg.start,1,clamp((v-8)/18,0,1))}
+function sprintTime(id,parts){
+ const car=new Race(0,id,false);car.equip(parts);car.bots=[];
+ while(car.v<100/3.6&&car.time<12)car.tick(1/120,true,false,0);
+ return car.time
+}
 const circuits=[
  {name:'Альпы',country:'Италия',flag:'it',sky:['#1767ae','#a7d7f0','#ffe9c9'],haze:'#c9dfef',sun:'#fff0cd',green:'#638042',points:[[0,0],[0,-142],[35,-242],[155,-270],[258,-217],[355,-218],[419,-180],[400,-108],[263,-54],[232,7],[291,89],[246,181],[86,197],[6,140],[0,76]]},
  {name:'Ривьера',country:'Франция',flag:'fr',sky:['#494590','#ed7882','#ffcf80'],haze:'#ffc2a3',sun:'#ffd099',green:'#8d8955',points:[[0,0],[0,-180],[30,-277],[109,-247],[167,-140],[216,-164],[295,-285],[376,-254],[427,-119],[406,-15],[337,30],[390,144],[338,218],[218,176],[164,84],[86,113],[10,115],[0,73]]},
  {name:'Фудзи',country:'Япония',flag:'jp',sky:['#4a70b9','#d9c8ef','#ffe7e0'],haze:'#e1d9f6',sun:'#ffe2dd',green:'#687750',points:[[0,0],[0,-155],[-59,-238],[-20,-309],[93,-328],[190,-256],[253,-269],[366,-358],[488,-337],[509,-275],[435,-190],[344,-109],[388,30],[326,101],[227,58],[215,-40],[161,-76],[118,46],[67,164],[9,159],[0,87]]},
  {name:'Хайленд',country:'Британия',flag:'gb',sky:['#526477','#97a8af','#c8d3d4'],haze:'#bdcacc',sun:'#dcdee1',green:'#63724c',points:[[0,0],[0,-196],[61,-256],[151,-227],[197,-135],[255,-97],[308,-177],[405,-255],[486,-238],[529,-131],[471,-54],[306,24],[249,148],[169,147],[86,69],[17,115],[0,73]]},
- {name:'Сахир',country:'Бахрейн',flag:'bh',sky:['#655687','#e37d55','#ffdc99'],haze:'#ffca90',sun:'#ffb780',green:'#c39768',points:[[0,0],[0,-354],[39,-421],[202,-423],[261,-351],[240,-254],[121,-109],[129,-43],[233,-35],[383,-245],[473,-273],[514,-196],[502,117],[441,154],[79,154],[5,106],[0,69]]},
+ {name:'Сахир',country:'Бахрейн',flag:'bh',sky:['#655687','#e37d55','#ffdc99'],haze:'#ffca90',sun:'#ffb780',green:'#c39768',points:[[0,0],[0,-159],[43,-217],[0,-303],[0,-354],[39,-421],[202,-423],[261,-351],[240,-254],[121,-109],[129,-43],[233,-35],[383,-245],[473,-273],[514,-196],[502,117],[441,154],[79,154],[5,106],[0,69]]},
  {name:'Арденны',country:'Бельгия',flag:'be',sky:['#223853','#435872','#acbfd0'],haze:'#a8b7c5',sun:'#adbcca',green:'#425b3b',points:[[0,0],[0,-128],[-79,-236],[-61,-325],[15,-326],[127,-178],[211,-136],[301,-176],[341,-309],[433,-350],[502,-239],[422,-135],[433,-28],[359,41],[269,18],[174,94],[221,202],[158,262],[61,247],[1,156],[0,81]]},
- {name:'Неон',country:'Сингапур',flag:'sg',sky:['#04091f','#20194b','#9e5284'],haze:'#453867',sun:'#b4b1ff',green:'#42445a',points:[[0,0],[0,-210],[53,-260],[301,-260],[376,-206],[322,-142],[179,-137],[137,-84],[177,-35],[403,-35],[469,28],[472,165],[405,222],[275,189],[149,205],[7,111],[0,59]]},
- {name:'Бореал',country:'Финляндия',flag:'fi',sky:['#253761','#7395ad','#b4d7e8'],haze:'#c7dce9',sun:'#d3e6ff',green:'#b4c6ce',points:[[0,0],[0,-208],[48,-273],[191,-262],[290,-389],[411,-398],[467,-328],[425,-249],[310,-209],[268,-144],[340,-73],[487,-41],[569,57],[523,145],[380,157],[249,98],[127,140],[13,157],[0,87]]}
+ {name:'Неон',country:'Сингапур',flag:'sg',sky:['#04091f','#20194b','#9e5284'],haze:'#453867',sun:'#b4b1ff',green:'#42445a',points:[[0,0],[0,-210],[53,-260],[164,-270],[230,-210],[301,-260],[376,-206],[322,-142],[179,-137],[137,-84],[177,-35],[403,-35],[469,28],[472,165],[405,222],[275,189],[149,205],[7,111],[0,59]]},
+ {name:'Бореал',country:'Финляндия',flag:'fi',sky:['#253761','#7395ad','#b4d7e8'],haze:'#c7dce9',sun:'#d3e6ff',green:'#b4c6ce',points:[[0,0],[0,-208],[48,-273],[191,-262],[290,-389],[411,-398],[467,-328],[425,-249],[310,-209],[268,-144],[340,-73],[487,-41],[569,57],[523,145],[380,157],[249,98],[127,140],[13,157],[0,87]]},
+ {name:'Сьерра',country:'Испания',flag:'es',sky:['#403771','#f47955','#ffdc9b'],haze:'#ffce9d',sun:'#ffd798',green:'#94703e',points:[[0,0],[0,-141],[43,-186],[123,-173],[176,-231],[247,-218],[265,-147],[198,-103],[123,-99],[106,-48],[178,-4],[275,-32],[324,7],[314,82],[257,112],[143,68],[102,132],[37,123],[0,76]]},
+ {name:'Шторм',country:'Норвегия',flag:'no',sky:['#101932','#516588','#b0c8d8'],haze:'#8099b4',sun:'#b4e4ff',green:'#375645',points:[[0,0],[0,-129],[34,-161],[110,-107],[153,-144],[192,-235],[258,-217],[267,-146],[208,-73],[145,-33],[155,13],[230,9],[312,-44],[351,9],[306,103],[236,113],[163,77],[96,154],[27,138],[0,70]]}
 ];
 // Weather, foliage, daylight, atmospheric extinction, precipitation, surface grip.
 const climates=[
  ['Ясно',0,1,.005,0,1],['Закат',1,.84,.006,0,1],['Облачно',2,.87,.008,0,.98],
  ['Густой туман',0,.66,.033,0,.88],['Пыльная мгла',1,.78,.012,0,.93],
- ['Ливень',0,.58,.016,1,.8],['Ночной дождь',1,.35,.011,.64,.86],['Снег и туман',0,.68,.025,-1,.74]
+ ['Ливень',0,.58,.016,1,.8],['Ночной дождь',1,.35,.011,.64,.86],['Снег и туман',0,.68,.025,-1,.74],
+ ['Жаркий закат',1,.91,.007,0,.96],['Шквал и дождь',0,.55,.013,1.15,.76]
 ];
 const selectable=Object.keys(cars).map(Number);
-function prizeFor(laps,place,field,manual){
+function prizeFor(laps,place,field,manual,stage=0){
  const podium=(field-place)*100+(place===1?200:0);
- return (450+podium)*laps/2+(manual?150:0)
+ return Math.round((450+podium+(place===1?260:70)*stage)*laps/2)+(manual?150:0)
 }
+// Each event has a stable grid, independent of the player's purchase.
+const fields=[
+ [8,8,9,8,9,9,10],[8,9,8,9,10,10,11],[8,9,9,10,10,11,12],
+ [9,9,10,11,11,12,13],[9,10,11,12,12,13,14],[10,11,12,12,13,14,15],
+ [11,12,12,13,14,15,16],[12,13,13,14,15,16,17],[13,13,14,15,16,16,17],[13,14,15,15,16,17,17]
+];
+const paceByStage=[.766,.786,.815,.837,.86,.883,.902,.922,.946,.965];
 const pilots=['Лео','Ника','Кай','Вега','Марк','Алиса','Рэй'];
 const signed=a=>Math.atan2(Math.sin(a),Math.cos(a));
 // A shared longitudinal section controls the visible shoreline and both tyres.
@@ -69,7 +101,22 @@ function poolDepth(tr,s,x){
 function raceGap(o,r){return wrap(o.s-r.s+r.tr.L*.5,r.tr.L)-r.tr.L*.5}
 // Arc length sampling keeps speed and wheel travel independent of the spline knots.
 for(const tr of circuits){
- const spline=new THREE.CatmullRomCurve3(tr.points.map(([x,z])=>new THREE.Vector3(x,0,z)),true);
+ const rank=circuits.indexOf(tr);
+ const original=tr.points.map(([x,z])=>new THREE.Vector3(x,0,z));
+ const legacy=new THREE.CatmullRomCurve3(original,true);legacy.arcLengthDivisions=4096;
+ tr.oldL=legacy.getLength();
+ // Shorter stages and decreasing corner radii. Keep the start/finish straight.
+ const softened=original.map((p,i)=>{
+   if(i===0||i===1||i===original.length-1)return p;
+   const by=[.38,.46,.54,.23,.04,.325,.148,.07,.04,0][rank];
+   return p.clone().lerp(original[i-1].clone().lerp(original[i+1],.5),by)
+ });
+ softened.splice(1,0,original[1].clone().multiplyScalar(.56));
+ const spline=new THREE.CatmullRomCurve3(softened,true);
+ spline.arcLengthDivisions=4096;
+ const scale=(2745-rank*130)/spline.getLength();
+ for(const p of softened)p.multiplyScalar(scale);
+ spline.updateArcLengths();
  spline.arcLengthDivisions=4096;
  const L=tr.L=spline.getLength(),n=Math.ceil(L);
  const ps=tr.ps=spline.getSpacedPoints(n);
@@ -90,9 +137,9 @@ for(const tr of circuits){
  const [weather,biome,light,fog,precip,grip]=climates[tr.id];
  Object.assign(tr,{weather,biome,light,fog,precip,grip,patches:[]});
  const rand=randomSource(333+tr.id);
- const num=[0,0,3,7,5,12,10,9][tr.id];
+ const num=[0,0,3,7,5,12,10,9,10,15][tr.id];
  for(let i=0;i<num;i++){
-   const kind=tr.id===7?'ice':tr.id===4||(!precip&&i%2===0)||tr.id===5&&i%4===0?'mud':'water';
+   const kind=tr.id===7?'ice':tr.id===4||tr.id===8||(!precip&&i%2===0)||tr.id===5&&i%4===0?'mud':'water';
    tr.patches.push({kind,s:95+(i+.16+rand()*.65)*(L-175)/num,x:(rand()-.5)*9.4,w:1.55+rand()*1.7,l:5+rand()*10});
  }
  tr.curve=s=>ps[Math.floor(wrap(s,L)*n/L)].k;
@@ -110,12 +157,17 @@ const footprints={
 const ratios=[0,.263,.402,.53,.648,.75,.848,.935,1];
 class Race {
  constructor(track,car,manual,laps=2,remote=null,host=true) {
-   this.tr=circuits[track];this.cfg=cars[car];this.manual=manual;this.laps=laps;this.id=car;
-   this.top=this.cfg[4]/3.6;
+   this.tr=circuits[track];this.cfg=tuned(car);this.manual=manual;this.laps=laps;this.id=car;
+   this.equip();
    Object.assign(this,{s:0,x:remote&&!host?-2.5:2.5,v:0,dx:0,gear:1,time:0,lap:1,lapStart:0,lastLap:0,best:Infinity,place:remote?1:8,shift:0,impact:0,steer:0,finished:false,head:-this.tr.at(0).yaw,slip:0,spin:0,stuck:false,hand:false,hazard:'',lights:false,fogs:false,online:!!remote,host});
-   const lineup=selectable.filter(i=>i!==car).sort((a,b)=>Math.abs(cars[a][4]-this.cfg[4])-Math.abs(cars[b][4]-this.cfg[4]));
+   const lineup=fields[track];
    this.bots=remote?[{...remote,s:0,x:-this.x,v:0,dx:0,remote:true,angle:0}]:
     Array.from({length:7},(_,i)=>({id:lineup[i],name:pilots[i],x:i%2?2.5:-2.5,lane:i%2?2.5:-2.5,s:7*(i+1),v:0,skill:[.898,.936,.915,.96,.976,.945,.995][i],bold:[.42,.87,.21,.76,.53,.99,.69][i],dx:0,drift:0}));
+ }
+ equip(parts={}){
+   this.cfg=tuned(this.id,parts);this.top=this.cfg[4]/3.6;
+   this.nitro=clamp(this.nitro??this.cfg.tank,0,this.cfg.tank);
+   this.cooldown=this.cooldown||0;this.boosting=false
  }
  change(dir){
    const g=this.gear+dir;
@@ -172,7 +224,7 @@ class Race {
        const side=force*(nx*body.at.rx+nz*body.at.rz),ahead=force*(nx*body.at.rz-nz*body.at.rx);
        const long=o===this?Math.cos(this.angle+this.slip):o.remote?Math.cos(o.angle):1;
        const dv=ahead*long+side*(o===this?Math.sin(this.angle+this.slip):o.remote?Math.sin(o.angle):0);
-       o.v=clamp(o.v+dv,0,cars[o.id][4]/3.6);
+       o.v=clamp(o.v+dv,0,Math.max(o.v,o===this?this.top:cars[o.id][4]/3.6));
        o.shove=clamp((o.shove||0)+side,-19,19);
        o.dx=clamp(o.dx+side,-112,112)
      };
@@ -239,17 +291,24 @@ class Race {
      this.stuck=this.v<1&&this.time-w.at>.6
    }else this.stuck=false
  }
- tick(dt,gas,brake,steer,hand=false) {
+ tick(dt,gas,brake,steer,hand=false,nos=false) {
    if(this.finished)return;
    // Keep relative travel below the narrowest car width even at 385 km/h.
    if(dt>1/120){
      const steps=Math.ceil(dt*120);
-     for(let i=0;i<steps;i++)this.tick(dt/steps,gas,brake,steer,hand);
+     for(let i=0;i<steps;i++)this.tick(dt/steps,gas,brake,steer,hand,nos);
      return
    }
    this.time+=dt;
    this.shift=Math.max(0,this.shift-dt);this.impact=Math.max(0,this.impact-3*dt);
    const {tr,top,cfg}=this,at=tr.at(this.s),k=tr.curve(this.s);
+   if(!nos)this.emptyTank=false;
+   this.boosting=!!nos&&!brake&&!hand&&!this.emptyTank&&this.nitro>0;
+   if(this.boosting){
+     gas=true;this.nitro=Math.max(0,this.nitro-dt);this.cooldown=2.8;
+     if(!this.nitro)this.emptyTank=true
+   }else if(this.cooldown>0)this.cooldown-=dt;
+   else this.nitro=Math.min(cfg.tank,this.nitro+dt*cfg.tank/15);
    if(!this.manual){
      if(this.rpm>.975)this.change(1);
      else if(this.gear>1&&this.v<top*ratios[this.gear-1]*.865)this.change(-1)
@@ -265,15 +324,19 @@ class Race {
        this.splash={at:this.time,power:clamp(this.v/56,.12,1.45)*(.55+flood*.58),bias:right-left}
      }
    }
+   if(mud&&this.v>3&&(this.hazard!=='mud'||this.time-(this.splash?.at??-10)>.27)){
+     const q=tr.patches.find(p=>p.kind==='mud'&&Math.abs(wrap(this.s,tr.L)-p.s)<p.l&&Math.abs(this.x-p.x)<p.w);
+     this.splash={at:this.time,power:clamp(this.v/48,.21,1.24),mud:true,bias:q?clamp((q.x-this.x)/q.w,-1,1):0}
+   }
    const grip=cfg[6]*tr.grip*(off?.61:ice?.41:mud?.54:water?clamp(.89-.36*flood,.45,.89):1);
    if(zone!==this.hazard&&wet)this.spin+=(this.x>0?1:-1)*Math.min(.64,this.v*.011)*(ice?1.3:1);
    this.hazard=zone;this.hand=hand;
    const draft=this.bots.some(o=>o.s>this.s&&o.s-this.s<22&&Math.abs(o.x-this.x)<1.9);
-   const drive=cfg[5]*(1-.65*(this.v/top)**1.55)*(this.gear===1?1:clamp(this.rpm*1.6,.18,1))*(draft?1.22:1);
-   const cap=top*ratios[this.gear];
+   const drive=cfg[5]*launchFactor(cfg,this.v)*(1-.65*(this.v/top)**1.55)*(this.gear===1?1:clamp(this.rpm*1.6,.18,1))*(draft?1.22:1)+(this.boosting?cfg.power:0);
+   const cap=top*ratios[this.gear]+(this.boosting&&this.gear===8?cfg.power*1.17:0);
    const acceleration=hand?-21:brake?-28*clamp(grip,.48,1.12):gas?(this.shift>0?-.3:this.v<cap?drive:0):-3.8;
    const drag=off?shoulderDrag:mud?.84:water?.11+.31*flood:ice?.08:0;
-   this.v=clamp(this.v+dt*(acceleration-drag*this.v),0,cap);
+   this.v=clamp(this.v+dt*(acceleration-drag*this.v),0,this.gear===8?Math.max(cap,this.v-dt*9):cap);
    this.steer+=(steer-this.steer)*Math.min(1,dt*(steer?11:16));
    const yawRate=Math.min(1.74,58*grip/Math.max(1,this.v))*(hand?1.46:1);
    const steerRate=this.steer*yawRate*clamp(this.v/10,.38,1);
@@ -294,7 +357,7 @@ class Race {
      this.lastLap=this.time-this.lapStart;this.best=Math.min(this.best,this.lastLap);this.lapStart=this.time;
      if(this.lap===this.laps){
        this.finished=true;this.finish=this.time;this.s=this.end;
-       this.reward=prizeFor(this.laps,this.place,this.bots.length+1,this.manual)
+       this.reward=prizeFor(this.laps,this.place,this.bots.length+1,this.manual,tr.id)
      }else this.lap++
    }
  }
@@ -302,12 +365,12 @@ class Race {
    const {tr}=this;
    for(const [i,o] of this.bots.entries()){
      if(o.finish||o.remote)continue;
-     const cfg=cars[o.id],pace=o.skill,grip=tr.grip*cfg[6];
+     const cfg=cars[o.id],pace=o.skill*paceByStage[tr.id],level=Math.floor((tr.id+(i>4?1:0))/3),grip=tr.grip*cfg[6]*(1+.035*level);
      const k=tr.curve(o.s),ahead=tr.curve(o.s+13),entry=tr.curve(o.s+43);
      const surface=gripAt(tr,wrap(o.s,tr.L),o.x);
      // Each driver has a preferred line and braking point. Plan a braking
      // envelope from the next apex so long straights can be taken flat out.
-     const max=Math.min(cfg[4]/3.6,this.top*1.065)*pace;
+     const max=(cfg[4]+level*6)/3.6*pace;
      const nerve=.91+.115*o.bold,stop=(21+5*o.bold)*tr.grip;
      const look=Math.min(245,Math.ceil(o.v*o.v/(2*stop))+25);
      let goal=max;
@@ -343,7 +406,7 @@ class Race {
      }
      if(now<o.passUntil)line=o.passLine;
      if(now<o.avoidUntil&&o.avoid*(line-this.x)<2.7)line=this.x+o.avoid*2.7;
-     const throttle=Math.min(cfg[5],this.cfg[5]*1.085)*(1-.59*(o.v/max)**1.62)*pace;
+     const throttle=cfg[5]*mix(drives[o.id][2],1,clamp((o.v-8)/18,0,1))*(1+.04*level)*(1-.59*(o.v/max)**1.62)*pace;
      o.brake=o.v>goal+.68;
      o.v+=clamp(goal-o.v,-(stop+2)*dt,Math.max(0,throttle)*dt);
      // Trail braking or low grip unloads the rear. The nose rotates in,

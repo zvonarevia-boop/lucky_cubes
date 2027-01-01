@@ -2,10 +2,10 @@
 const $=s=>document.getElementById(s),all=s=>[...document.querySelectorAll(s)],icon=(s,cl='')=>'<svg class="'+cl+'"><use href="#'+s+'"/></svg>';
 const coin='<i class="coin"></i>',price=n=>n.toLocaleString('ru-RU'),key='voltgp.save.v1';
 function fmt(s){let ms=Math.floor(s*1000);return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')}
-const defaults={gas:'KeyW',brake:'KeyS',left:'KeyA',right:'KeyD',hand:'Space',down:'KeyQ',up:'KeyE',lights:'KeyL',fogs:'KeyF',reset:'KeyR',cam:'KeyC',wiper:'KeyV',pause:'Escape'};
-const labels={gas:'Газ',brake:'Тормоз',left:'Налево',right:'Направо',hand:'Ручник',down:'Передача −',up:'Передача +',lights:'Фары',fogs:'Туманки',reset:'На трассу',cam:'Камера',wiper:'Дворники',pause:'Пауза'};
+const defaults={gas:'KeyW',brake:'KeyS',left:'KeyA',right:'KeyD',hand:'Space',nitro:'ShiftLeft',down:'KeyQ',up:'KeyE',lights:'KeyL',fogs:'KeyF',reset:'KeyR',cam:'KeyC',wiper:'KeyV',pause:'Escape'};
+const labels={gas:'Газ',brake:'Тормоз',left:'Налево',right:'Направо',hand:'Ручник',nitro:'Нитро',down:'Передача −',up:'Передача +',lights:'Фары',fogs:'Туманки',reset:'На трассу',cam:'Камера',wiper:'Дворники',pause:'Пауза'};
 const limits=[0,24,30,40,45,60,75,90,100,120,144,165,240];
-const profile={fps:0,track:0,car:8,credits:0,own:[],fresh12:true,records:[],manual:false,audio:true,high:false,laps:2,keys:{...defaults},nick:''};
+const profile={parts:{},wins:0,unlocked:0,fps:0,track:0,car:8,credits:0,own:[],fresh12:true,records:[],manual:false,audio:true,high:false,laps:2,keys:{...defaults},nick:''};
 const resumeKey='voltgp.solo.v3';
 // The free starting car is always available, never recorded as a purchase.
 const availableCars=()=>[8,...profile.own];
@@ -32,7 +32,162 @@ try{
 if(!profile.ultra){profile.renderMode='4k';profile.ultra=true}
 if(!profile.keys.wiper)profile.keys.wiper=['KeyV','KeyB','KeyN',...Array.from({length:26},(_,j)=>'Key'+String.fromCharCode(65+j))].find(code=>!Object.values(profile.keys).includes(code));
 
-const save=()=>{try{localStorage.setItem(key,JSON.stringify(profile))}catch{}};
+if(!profile.keys.nitro){
+ profile.keys.nitro=['ShiftLeft','ShiftRight','KeyN','KeyB','KeyX',...Array.from({length:26},(_,j)=>'Key'+String.fromCharCode(65+j))].find(k=>!Object.values(profile.keys).includes(k))
+}
+if(!profile.season14){
+ profile.season14=true;profile.track=0;
+ profile.previousRecords=profile.records;profile.records=[]
+}
+profile.unlocked=clamp(profile.unlocked|0,0,circuits.length-1);
+profile.track=clamp(profile.track|0,0,profile.unlocked);
+const save=()=>{try{localStorage.setItem(key,JSON.stringify(profile));return true}catch{return false}};
+const rankSteps=[[0,'Новичок'],[1,'Гонщик'],[3,'Пилот'],[6,'Профессионал'],[10,'Голд'],[16,'Платина'],[25,'Чемпион'],[40,'Легенда']];
+const rankIndex=()=>rankSteps.reduce((n,[v],i)=>profile.wins>=v?i:n,0);
+function rankCard(){
+ const n=rankIndex(),[base,title]=rankSteps[n],next=rankSteps[n+1];
+ return '<div class="rankPanel"><div><b>'+title+'</b><span>Победы · '+profile.wins+'</span></div><div class="meter"><div style="width:'+(next?(profile.wins-base)/(next[0]-base)*100:100)+'%"></div></div><small>'+(next?'До ранга «'+next[1]+'» осталось побед — '+(next[0]-profile.wins):'Высший ранг')+'</small></div>'
+}
+const partsFor=id=>profile.parts[id]||{};
+const performanceLevels=id=>(partsFor(id).motor||0)+(partsFor(id).tyres||0);
+function blocked(track,id){
+ if(track>profile.unlocked)return 'Займите первое место на трассе «'+circuits[track-1].name+'»';
+ if(id===8&&track>=3)return 'Для этапов 4–10 нужен другой болид';
+ if(id===8&&track===2&&performanceLevels(8)<3)return 'Rosso 19 · мотор и сцепление — '+performanceLevels(8)+' из 3 нужных уровней';
+ return ''
+}
+function awardStage(r){
+ if(r.place!==1||r.bots.some(b=>b.dnf)||r.credited)return;
+ r.credited=true;const before=rankIndex();profile.wins++;
+ r.promoted=before!==rankIndex();
+ if(r.tr.id===profile.unlocked&&r.tr.id<circuits.length-1){
+   profile.track=++profile.unlocked;r.newStage=profile.track
+ }
+ if(r.tr.id===9)profile.champion=true
+}
+function selectTrack(i){
+ if(i<=profile.unlocked){profile.track=i;save();showMenu();return}
+ openDialog('locked','Этап '+(i+1)+' · '+circuits[i].name,'<p>'+blocked(i,profile.car)+'.</p><p>За первое место · '+price(prizeFor(profile.laps,1,8,profile.manual,i))+' '+coin+'</p>',
+ [['К текущему этапу',()=>selectTrack(profile.unlocked)],['Закрыть',closeDialog]])
+}
+function stageCards(page=profile.track){
+ const item=$('items');item.replaceChildren();
+ choosePage(circuits.map((_,i)=>i),3,page,stageCards).forEach(i=>{
+   const v=circuits[i],btn=document.createElement('button'),active=profile.track===i,locked=i>profile.unlocked;
+   btn.className='card'+(active?' active':'')+(locked?' locked':'');btn.setAttribute('aria-pressed',active);
+   btn.innerHTML='<i class="'+v.flag+'"></i>'+routes[i]+'<strong>'+v.name+'</strong>'+(locked?icon('lock','padlock'):active?icon('check','yes'):'');
+   btn.setAttribute('aria-label','Этап '+(i+1)+' · '+v.name+(locked?' · закрыто':''));
+   btn.prepend(thumbs[i]);btn.onclick=()=>selectTrack(i);item.append(btn)
+ })
+}
+function showAdmission(){
+ const i=profile.track,car=profile.car,reason=blocked(i,car);
+ if(!reason)return false;
+ const third=i===2;
+ openDialog('admission','Допуск к этапу','<p>'+reason+'.</p>'+(third?'<p>Купите любые три из шести улучшений мотора и сцепления или выберите другой болид.</p>':''),
+ [[third?'Тюнинг Rosso 19':availableCars().length>1?'Выбрать болид':'В магазин',()=>showMenu(third||availableCars().length>1?2:1,third?8:availableCars()[1]||shopCar())],['Назад',closeDialog]]);
+ return true
+}
+let pitPage=0;
+const components={
+ motor:['Двигатель','+7 км/ч и +5,2% к разгону',[350,700,1400]],
+ tyres:['Сцепление','+5,2% к сцеплению и +4% к старту',[300,600,1200]],
+ sound:['Звук двигателя','Более насыщенный выхлоп',[180,350,600]],
+ sub:['Сабвуфер','Низкие частоты двигателя',[450]],
+ rims:['Золотые диски','Обод и спицы',[320]],led:['Ледяной неон','Подсветка порогов и кормы',[500]]
+};
+function fitPart(id,patch,cost=0){
+ if(!availableCars().includes(id)||cost>profile.credits)return false;
+ const old=partsFor(id);
+ profile.parts[id]={...old,...patch};profile.credits-=cost;
+ if(!save()){
+   profile.parts[id]=old;profile.credits+=cost;
+   openDialog('storage','Не удалось сохранить','<p>Проверьте свободное место и разрешение браузера на сохранение данных. Кредиты не списаны.</p>',[['Закрыть',closeDialog]]);
+   return false
+ }
+ showMenu(2,id);return true
+}
+function install(id,k){
+ const p=partsFor(id),pricing=components[k][2],max=pricing.length;
+ const level=max===1?Number(!!p[k+'Owned']):p[k]||0;
+ if(level===max&&max!==1)return;
+ const cost=pricing[level]||0;
+ const patch=max===1?{[k+'Owned']:true,[k]:!p[k]}:{[k]:level+1};
+ if(fitPart(id,patch,cost)&&(k==='sound'||k==='sub'))previewSound(id)
+}
+function previewSound(id){
+ if(!profile.audio)return;
+ audioInit();if(!ac)return;
+ const spec=tuned(id,partsFor(id));
+ engine(.43,true,spec);
+ setTimeout(()=>{if(state==='menu')engine(.71,true,spec)},200);
+ setTimeout(()=>{if(state==='menu')engine(0,0)},670)
+}
+function drawPit(id){
+ const p=partsFor(id),cfg=tuned(id,p),list=$('partsList');
+ const box=$('pit');
+ box.hidden=false;
+ $('pitName').textContent=cfg[0];
+ $('pitStats').textContent=cfg[4]+' км/ч · 0–100 за '+sprintTime(id,p).toFixed(2).replace('.',',')+' с';
+ all('[data-pit]').forEach((el,i)=>{
+   el.classList.toggle('active',i===pitPage);
+   el.onclick=()=>{pitPage=i;drawPit(id)}
+ });
+ list.replaceChildren();list.scrollTop=0;
+ if(pitPage===1){paintShop(id,list);return}
+ for(const k of (pitPage===0?['motor','tyres','sound','sub']:['rims','led'])){
+   const [label,desc,prices]=components[k],single=prices.length===1;
+   const level=single?Number(!!p[k+'Owned']):p[k]||0,cost=prices[level]||0;
+   const row=document.createElement('div'),b=document.createElement('button');
+   row.className='component';
+   row.innerHTML='<div><b>'+label+'</b>'+(single?'':'<em>'+level+' / 3</em>')+'<small>'+desc+'</small></div>';
+   b.innerHTML=cost?coin+price(cost):single?p[k]?'Снять':'Поставить':'Макс.';
+   b.disabled=cost>profile.credits||!cost&&!single;
+   b.title=cost>profile.credits?'Не хватает '+price(cost-profile.credits):label;
+   b.setAttribute('aria-label',label+' · '+(cost?'Купить за '+price(cost):b.textContent));
+   b.onclick=()=>{b.disabled=true;const scroll=list.scrollTop;install(id,k);list.scrollTop=scroll};
+   row.append(b);list.append(row)
+ }
+ const note=document.createElement('p');
+ note.textContent=pitPage===2?'Купленный декор можно снимать и ставить бесплатно.':id===8?'Допуск на Фудзи · '+Math.min(3,performanceLevels(8))+'/3 уровней мотора и сцепления.':'Детали устанавливаются сразу после покупки.';
+ list.append(note)
+}
+function paintShop(id,list){
+ const p=partsFor(id),cfg=tuned(id,p);
+ let image=p.image,imageId=p.imageId;
+ list.innerHTML='<div class="paintRow"><label>Кузов<input type="color" id="paintColor"></label><label>Акцент<input type="color" id="trimColor"></label></div>'+
+ '<div class="stickers"><input type="text" maxlength="14" id="letter" placeholder="Текст наклейки" aria-label="Текст наклейки"><label>+ Фото<input id="importSticker" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Загрузить наклейку"></label></div>'+
+ '<div class="stickerRow"><canvas id="vinylSample" width="560" height="100"></canvas><button id="clearVinyl">Убрать</button></div>'+
+ '<div class="paintTools"><button id="factory">Заводская</button><button id="applyStyle">Применить</button></div><p id="fileStatus">PNG, JPG или WebP · до 6 МБ. Фото видно только на этом устройстве.</p>';
+ const color=$('paintColor'),trim=$('trimColor'),text=$('letter'),sample=$('vinylSample'),file=$('importSticker'),apply=$('applyStyle'),status=$('fileStatus');
+ color.value=cfg[1];trim.value=cfg[2];text.value=p.letter||'';
+ const data=()=>({paint:color.value,trim:trim.value,letter:text.value.trim().slice(0,14),image,imageId});
+ const redraw=()=>{
+   const c=sample.getContext('2d');c.fillStyle=color.value;c.fillRect(0,0,560,100);
+   const v=data();
+   if(v.image||v.letter)drawVinyl(c,v,32,8,496,84);
+   else{c.fillStyle=trim.value;c.fillRect(0,70,560,18)}
+ };
+ text.oninput=trim.oninput=color.oninput=redraw;redraw();
+ $('clearVinyl').onclick=()=>{text.value='';image=imageId=undefined;file.value='';redraw()};
+ $('factory').onclick=()=>fitPart(id,{paint:undefined,trim:undefined,image:undefined,letter:'',imageId:undefined});
+ apply.onclick=()=>fitPart(id,data());
+ file.onchange=async()=>{
+   const f=file.files[0];if(!f)return;
+   if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>6291456){status.textContent='Выберите PNG, JPG или WebP до 6 МБ.';return}
+   apply.disabled=file.disabled=true;
+   try{
+     const pic=await createImageBitmap(f),tile=canvas(256,72);
+     const z=Math.min(256/pic.width,72/pic.height),w=pic.width*z,h=pic.height*z;
+     tile.imageSmoothingQuality='high';tile.drawImage(pic,(256-w)/2,(72-h)/2,w,h);pic.close();
+     let raw='';const pixels=tile.getImageData(0,0,256,72).data;
+     for(let j=0;j<pixels.length;j+=4096)raw+=String.fromCharCode(...pixels.subarray(j,j+4096));
+     image=btoa(raw);imageId=token();redraw();status.textContent='Нажмите «Применить». Фото останется на этом устройстве.'
+   }catch{status.textContent='Не удалось прочитать изображение. Выберите другой файл.'}
+   finally{file.disabled=apply.disabled=false}
+ }
+}
+
 const lapLabel=n=>n+(n===5?' кругов':' круга');
 const shop=selectable.slice().sort((a,b)=>cars[a][7]-cars[b][7]);
 const shopCar=()=>shop.find(i=>i!==8&&!profile.own.includes(i))??profile.car;
@@ -53,6 +208,7 @@ function choosePage(ids,size,i,onPage){
 function changeLaps(n){profile.laps=clamp(profile.laps+n,2,5);save();drawLaps()}
 function drawLaps(){
  $('lapsVal').textContent=profile.laps;
+ $('stageInfo').innerHTML='Этап '+(profile.track+1)+' / 10 <b>·</b> За победу '+coin+price(prizeFor(profile.laps,1,8,profile.manual,profile.track))+' <b>·</b> '+rankSteps[rankIndex()][1];
  $('less').disabled=profile.laps===2;$('more').disabled=profile.laps===5;
  $('stats').innerHTML=[['road',(circuits[profile.track].L/1000).toFixed(2).replace('.',',')+' км'],['flag',lapLabel(profile.laps)],['users','8 пилотов']].map(([ic,v])=>'<span>'+icon(ic)+v+'</span>').join('')
 }
@@ -67,7 +223,7 @@ function route(i){
 }
 const routes=circuits.map((_,i)=>route(i));
 function setMode(manual){
- profile.manual=manual;save();
+ profile.manual=manual;save();drawLaps();
  all('[data-mode]').forEach((el,i)=>{el.classList.toggle('active',!!i===manual);el.setAttribute('aria-pressed',!!i===manual)});
  $('shifts').hidden=!manual
 }
@@ -75,41 +231,47 @@ function showMenu(t=0,id=profile.car){
  clearInterval(settleTimer);closeDialog();state='menu';tab=t;chosen=id;angle=0;resetKeys();engine(0,0);
  if(view.seatRig){view.seatRig.base.remove?.();view.seatRig.visor?.remove?.();view.seatRig=null;$('interior').width=1;$('interior').height=1}
  $('hud').hidden=true;$('menu').hidden=false;
- $('raceInfo').hidden=!!t;$('carInfo').hidden=$('spin').hidden=!t;
+ $('raceInfo').hidden=!!t;$('spin').hidden=!t;$('carInfo').hidden=t!==1;$('pit').hidden=t!==2;
+ if(t===2&&!availableCars().includes(id))id=chosen=profile.car;
  all('[data-tab]').forEach((el,i)=>el.classList.toggle('active',i===t));
  const tr=circuits[profile.track],item=$('items'),cur=$('current'),cta=$('go');
  $('pilotName').textContent=profile.nick||'Мой ник';
  $('balance').textContent=price(profile.credits);cta.disabled=false;cur.disabled=false;
- $('caption').textContent=t?'Выбор болида':'Выбор трассы';
+ $('caption').textContent=t===2?'Мои болиды':t?'Выбор болида':'Выбор трассы';
  item.replaceChildren();
  if(!t){
    $('nation').className=tr.flag;$('country').textContent=tr.country;$('name').textContent=tr.name;
    $('country').innerHTML=tr.country+' <span id="weather">'+tr.weather+'</span>';
    $('name').classList.toggle('long',tr.name.length>6);drawLaps();
-   const rec=profile.records[profile.track];$('best').textContent=rec?'Рекорд круга  '+fmt(rec):'';
+   const rec=profile.records[profile.track],old=profile.previousRecords?.[profile.track];
+   $('best').textContent=rec?'Рекорд круга  '+fmt(rec):old?'Рекорд на прежней трассе  '+fmt(old):'';
    cur.innerHTML='<span>Болид</span> <b>'+cars[id][0]+'</b>'+icon('chev');
-   cur.onclick=()=>showMenu(1);
+   cur.onclick=()=>showMenu(2);
    cta.innerHTML='<span>На старт</span>'+icon('double');cta.onclick=start;
-   choosePage(circuits.map((_,i)=>i),3,profile.track,i=>{profile.track=i;save();showMenu()}).forEach(i=>{
-     const v=circuits[i];
-     const btn=document.createElement('button'),active=profile.track===i;
-     btn.className='card'+(active?' active':'');btn.setAttribute('aria-pressed',active);
-     btn.innerHTML='<i class="'+v.flag+'"></i>'+routes[i]+'<strong>'+v.name+'</strong>'+(active?icon('check','yes'):'');
-     btn.prepend(thumbs[i]);btn.onclick=()=>{profile.track=i;save();showMenu()};item.append(btn);
-   });
+   const reason=blocked(profile.track,profile.car);
+   if(reason){
+     $('best').textContent=reason;
+     cta.innerHTML='<span>'+(profile.track===2?'В гараж':'Сменить болид')+'</span>'+icon('double');
+     cta.onclick=()=>showMenu(availableCars().length>1||profile.track===2?2:1,profile.track===2?8:availableCars()[1]||shopCar())
+   }
+   stageCards()
  }else{
-   const car=cars[id],owned=id===8||profile.own.includes(id);
-   $('carInfo').innerHTML='<div class="over line">'+(id===8?'Стартовый болид':owned?'Куплен':'Магазин')+'  /  № '+car[3]+'</div><h1>'+car[0]+'</h1>'+
-    [['Скорость',car[4]+' км/ч',car[4]/385],['0–100 км/ч',(29.7/car[5]).toFixed(2).replace('.',',')+' с',car[5]/16.5],['Управляемость',Math.round(car[6]*80)+'%',car[6]*.8]].map(([key,v,p])=>'<div class="spec">'+key+'<b>'+v+'</b></div><div class="meter"><div style="width:'+p*100+'%"></div></div>').join('');
-   let ids=choosePage(shop,3,id,i=>showMenu(t,i));
+   const car=tuned(id,partsFor(id)),owned=id===8||profile.own.includes(id);
+   if(t===2)drawPit(id);
+   else $('carInfo').innerHTML='<div class="over line">'+(id===8?'Стартовый болид':owned?'Куплен':'Магазин')+'  /  № '+car[3]+'</div><h1>'+car[0]+'</h1>'+
+    [['Скорость',car[4]+' км/ч',car[4]/406],['Старт · 0–100 км/ч',sprintTime(id,partsFor(id)).toFixed(2).replace('.',',')+' с',car[5]*car.start/25],['Управляемость',Math.round(car[6]*80)+'%',car[6]/1.45],['Нитро',car.tank.toFixed(1).replace('.',',')+' с · +'+Math.round(car.power*1.17*3.6)+' км/ч',car.power/13.3]].map(([key,v,p])=>'<div class="spec">'+key+'<b>'+v+'</b></div><div class="meter"><div style="width:'+Math.min(100,p*100)+'%"></div></div>').join('');
+   let ids=choosePage(t===2?availableCars():shop,3,id,i=>showMenu(t,i));
    ids.forEach(i=>{
      const btn=document.createElement('button'),c=cars[i],bought=profile.own.includes(i);
-     btn.className='card livery'+(i===id?' active':'');btn.style.setProperty('--paint',c[1]);
+     btn.className='card livery'+(i===id?' active':'');btn.style.setProperty('--paint',partsFor(i).paint||c[1]);
      btn.innerHTML='<strong>'+c[0]+'</strong><span>'+(i===8?((profile.car===8?icon('check'):'')+'Стартовый'):bought?icon('check')+(profile.car===i?'Выбран':'Куплен'):coin+price(c[7]))+'</span>';
      btn.onclick=()=>showMenu(t,i);item.append(btn)
    });
    cur.innerHTML='К трассам'+icon('chev');
    cur.onclick=()=>showMenu();
+   if(t===1&&owned){
+     cur.innerHTML='Тюнинг'+icon('chev');cur.onclick=()=>showMenu(2,id)
+   }
    if(owned){
      cta.innerHTML='<span>'+(profile.car===id?'На старт':'Выбрать')+'</span>'+icon('double');
      cta.onclick=profile.car===id?start:()=>{profile.car=id;save();showMenu()}
@@ -123,7 +285,7 @@ function showMenu(t=0,id=profile.car){
      cta.disabled=true;cta.innerHTML='Не хватает '+coin+price(car[7]-profile.credits)
    }
  }
- view.load(profile.track,id);view.menu()
+ view.load(profile.track,id,partsFor(id));view.menu()
 }
 all('[data-tab]').forEach((el,i)=>el.onclick=()=>showMenu(i,i===1?shopCar():profile.car));
 all('[data-mode]').forEach((el,i)=>el.onclick=()=>setMode(!!i));
@@ -166,30 +328,36 @@ function assignKey(code){
  profile.keys[binding]=code;save();setupKeys()
 }
 function actionOf(code){
- return Object.keys(defaults).find(k=>profile.keys[k]===code)||({ArrowUp:'gas',ArrowDown:'brake',ArrowLeft:'left',ArrowRight:'right',Equal:'up',Minus:'down',KeyP:'pause'})[code]
+ return Object.keys(defaults).find(k=>profile.keys[k]===code)||(code.startsWith('Shift')&&profile.keys.nitro.startsWith('Shift')?'nitro':null)||({ArrowUp:'gas',ArrowDown:'brake',ArrowLeft:'left',ArrowRight:'right',Equal:'up',Minus:'down',KeyP:'pause'})[code]
 }
 $('fullscreen').hidden=!document.fullscreenEnabled;
 $('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{});
 function audioIcons(){all('.sound').forEach(el=>{el.innerHTML=icon(profile.audio?'audio':'mute');el.setAttribute('aria-pressed',profile.audio)})}
-let ac,volume,osc=[];
+let ac,volume,filter,subGain,subOsc,osc=[];
 function audioInit(){
  if(!profile.audio)return;
  try{
   if(ac){ac.resume();return}
   ac=new (window.AudioContext||window.webkitAudioContext)();
   volume=ac.createGain();volume.gain.value=0;
-  let filter=ac.createBiquadFilter();filter.frequency.value=1380;filter.Q.value=1;
+  subGain=ac.createGain();subGain.gain.value=0;subOsc=ac.createOscillator();subOsc.type='sine';
+  subOsc.connect(subGain);subGain.connect(volume);subOsc.start();
+  filter=ac.createBiquadFilter();filter.frequency.value=1380;filter.Q.value=1;
   volume.connect(filter);filter.connect(ac.destination);
   for(const [type,gain] of [['sawtooth',.8],['triangle',.65],['sawtooth',.22]]){
    let o=ac.createOscillator(),g=ac.createGain();o.type=type;g.gain.value=gain;o.connect(g);g.connect(volume);o.start();osc.push(o)
   }
  }catch{}
 }
-function engine(rpm,gas){
+function engine(rpm,gas,cfg=race?.cfg){
  if(!ac||!volume)return;
  const t=ac.currentTime;
  volume.gain.setTargetAtTime(profile.audio&&rpm?(gas?.068:.03):0,t,.04);
- osc.forEach((o,i)=>o.frequency.setTargetAtTime((40+rpm*257)*[1,2.01,3.98][i],t,.045))
+ const level=cfg?.sound||0,boost=state==='race'&&race.boosting;
+ filter.frequency.setTargetAtTime(1380+level*340+(boost?700:0),t,.08);
+ subGain.gain.setTargetAtTime(cfg?.sub?1.38:0,t,.05);
+ subOsc.frequency.setTargetAtTime(36+rpm*43,t,.044);
+ osc.forEach((o,i)=>o.frequency.setTargetAtTime((40+rpm*257)*(1-.053*level)*(boost?1.09:1)*[1,2.01,3.98-level*.326][i],t,.045))
 }
 function beep(f){
  if(!ac||!profile.audio)return;
@@ -203,13 +371,20 @@ function leaveMenu(){
  shutdown();clearLink();clearInterval(settleTimer);showMenu()
 }
 function start(){
- if(resumeData){
+ if(resumeData&&!blocked(resumeData.track,resumeData.id)){
    const d=resumeData;
    openDialog('resume','Сохранённый заезд','<p>'+circuits[d.track].name+' · '+cars[d.id][0]+' · круг '+d.lap+' из '+d.laps+' · '+fmt(d.time)+'</p>',[
-     ['Продолжить',()=>{const r=new Race(d.track,d.id,d.manual,d.laps);Object.assign(r,d);r.best=d.best??Infinity;launch(r)}],
+     ['Продолжить',()=>{const r=new Race(d.track,d.id,d.manual,d.laps);Object.assign(r,d);r.best=d.best??Infinity;
+       if(!d.season14){
+         const scale=r.tr.L/r.tr.oldL;
+         r.s*=scale;r.head=-r.tr.at(r.s).yaw;r.best=Infinity;r.legacy=true;
+         for(const b of r.bots)b.s*=scale
+       }
+       launch(r)}],
      ['Начать новый заезд',()=>{forgetRun();start()}],['Назад',closeDialog]
    ]);return
  }
+ if(showAdmission())return;
  launch(new Race(profile.track,profile.car,profile.manual,profile.laps))
 }
 function lightState(){
@@ -229,7 +404,7 @@ $('pilot').onclick=()=>{
    }
    setPilotName(value);closeDialog()
  };
- openDialog('pilot','Ник пилота','<div class="form"><label>Ваш ник<input id="pilotInput" maxlength="16" placeholder="Пилот" autocomplete="off" spellcheck="false" enterkeyhint="done"></label></div><p id="nickHint">До 16 символов. Ник виден над болидом и в лобби.</p>',[['Сохранить',accept],['Отмена',closeDialog]]);
+ openDialog('pilot','Ник пилота',rankCard()+'<div class="form"><label>Ваш ник<input id="pilotInput" maxlength="16" placeholder="Пилот" autocomplete="off" spellcheck="false" enterkeyhint="done"></label></div><p id="nickHint">До 16 символов. Ник виден над болидом и в лобби.</p>',[['Сохранить',accept],['Отмена',closeDialog]]);
  const input=$('pilotInput');input.value=profile.nick;
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();accept()}};
  input.focus();input.select()
@@ -241,7 +416,7 @@ function prepareTags(r){
  tags=[r,...r.bots].map(o=>{
    const el=document.createElement('span'),me=o===r;
    el.className='driverTag'+(me?' local':o.remote?' friend':'');
-   el.textContent=o.name;el.style.setProperty('--team',cars[o.id][1]);root.append(el);
+   el.textContent=o.name;el.style.setProperty('--team',o.cfg?.[1]||o.style?.paint||cars[o.id][1]);root.append(el);
    return {o,el,me,anchor:new THREE.Vector3()}
  })
 }
@@ -298,7 +473,9 @@ function drawTags(r,camera){
 function launch(r,waiting=false){
  clearInterval(settleTimer);closeDialog();resetKeys();audioInit();
  race=r;race.serial=race.serial||token();savedAt=race.time;
- view.load(r.tr.id,r.id);view.grid(r);prepareTags(r);
+ r.equip(partsFor(r.id));r.season14=true;
+ $('boostKey').textContent=profile.keys.nitro==='ShiftLeft'?'Shift':keyName(profile.keys.nitro);
+ view.load(r.tr.id,r.id,partsFor(r.id));view.grid(r);prepareTags(r);
  $('field').textContent='/ '+(r.bots.length+1);$('shifts').hidden=!r.manual;
  $('peerName').hidden=!r.online;
  if(r.online)$('peerName').textContent='◆ '+r.bots[0].name+' · '+cars[r.bots[0].id][0];
@@ -321,12 +498,12 @@ function pause(){
 }
 function finish(){
  state='finish';engine(0,0);resetKeys();beep(880);broadcastPose(true);
- const i=race.tr.id,record=!profile.records[i]||race.best<profile.records[i];
- if(record)profile.records[i]=race.best;
+ const i=race.tr.id,record=!race.legacy&&(!profile.records[i]||race.best<profile.records[i]);
+ if(record&&Number.isFinite(race.best))profile.records[i]=race.best;
  if(!race.online)forgetRun();
  save();
- openDialog('finish','Финиш','<div id="table"></div><div class="rank">Время гонки <b>'+fmt(race.time)+'</b></div><div class="rank">'+(record?'Новый рекорд круга':'Лучший круг')+' <b>'+fmt(race.best)+'</b></div><div class="rank" id="prize"></div>',
-   race.online?[['В меню',leaveMenu]]:[['Ещё заезд',()=>{forgetRun();launch(new Race(i,race.id,race.manual,race.laps))}],['В магазин',()=>showMenu(1,shopCar())],['В меню',leaveMenu]]);
+ openDialog('finish','Финиш','<div id="careerResult"></div><div id="table"></div><div class="rank">Время гонки <b>'+fmt(race.time)+'</b></div><div class="rank">'+(record?'Новый рекорд круга':'Лучший круг')+' <b>'+fmt(race.best)+'</b></div><div class="rank" id="prize"></div>',
+   race.online||race.legacy?[['В меню',leaveMenu]]:[...(race.place===1&&i===profile.unlocked&&i<9?[['Следующий этап',()=>showMenu()]]:[]),['Ещё заезд',()=>{forgetRun();launch(new Race(i,race.id,race.manual,race.laps))}],['В магазин',()=>showMenu(1,shopCar())],['В меню',leaveMenu]]);
  updateResults();
  if(!race.online&&race.bots.some(b=>!b.finish)){
    let sim=race.time;
@@ -353,15 +530,16 @@ function updateResults(){
  if(waiting){
    $('prize').textContent='Ждём финиша соперника…';
    if(!race.basePaid){
-     race.basePaid=prizeFor(race.laps,2,2,race.manual);profile.credits+=race.basePaid;save()
+     race.basePaid=prizeFor(race.laps,2,2,race.manual,race.tr.id);profile.credits+=race.basePaid;save()
    }
    return
  }
  if(!race.paid){
    race.paid=true;
-   if(race.online)race.reward=prizeFor(race.laps,race.place,2,race.manual);
-   if(profile.lastPaid!==race.serial){profile.credits+=race.reward-(race.basePaid||0);profile.lastPaid=race.serial;save()}
+   if(race.online)race.reward=prizeFor(race.laps,race.place,2,race.manual,race.tr.id);
+   if(profile.lastPaid!==race.serial){if(!race.legacy)awardStage(race);profile.credits+=race.reward-(race.basePaid||0);profile.lastPaid=race.serial;save()}
  }
+ $('careerResult').innerHTML=(race.newStage?'<b>Открыт этап '+(race.newStage+1)+' · '+circuits[race.newStage].name+'</b>':race.credited&&race.tr.id===9?'<b>Чемпионат пройден!</b>':'')+(race.promoted?'<b>Новый ранг!</b>':'')+rankCard();
  $('prize').innerHTML='Награда <b>+ '+price(race.reward)+' '+coin+'</b>'
 }
 function cameraHUD(){
@@ -400,11 +578,11 @@ window.addEventListener('keydown',e=>{
  if(e.altKey||e.ctrlKey||e.metaKey)return;
  const code=e.code;
  if(dialog==='keys'&&binding){e.preventDefault();if(!e.repeat)assignKey(code);return}
- if(code==='Escape'&&['keys','duel','resume','pilot'].includes(dialog)){shutdown();clearLink();closeDialog();return}
+ if(code==='Escape'&&['keys','duel','resume','pilot','locked','admission','storage'].includes(dialog)){shutdown();clearLink();closeDialog();return}
  const k=actionOf(code);
  if(!k||state==='menu'||state==='finish')return;
  e.preventDefault();
- if(['left','right','gas','brake','hand'].includes(k)){if(!dialog)held[k]=1}
+ if(['left','right','gas','brake','hand','nitro'].includes(k)){if(!dialog)held[k]=1}
  else if(!e.repeat)action(k)
 });
 window.addEventListener('keyup',e=>{const k=actionOf(e.code);if(k)held[k]=0});
@@ -439,6 +617,10 @@ function drawDial(){
 }
 function updateHud(){
  const r=race,manual=r.manual,shiftUp=manual&&r.rpm>.948&&r.gear<8;
+ const tank=r.nitro/r.cfg.tank;
+ $('tank').style.transform='scaleX('+tank+')';
+ $('nitro').classList.toggle('cooling',!r.boosting&&r.cooldown>0);
+ $('hud').classList.toggle('boosting',r.boosting);
  $('speed').textContent=Math.round(r.v*3.6);$('position').textContent=r.place;$('time').textContent=fmt(r.time);$('lap').textContent=r.lap+' / '+r.laps;
  $('gearNum').textContent=(manual?'M':'A')+r.gear;
  const label=count>0?String(Math.ceil(count)):r.time<.79?'СТАРТ':'';
@@ -513,11 +695,11 @@ function frame(now){
      pending=clamp(gap,0,.5)
    }else pending+=dt
  }else pending+=dt;
- while(pending>=1/120){if(race.online)smoothRemote(1/120);race.tick(1/120,gas,brake,(held.right||0)-(held.left||0),!!held.hand);pending-=1/120}
+ while(pending>=1/120){if(race.online)smoothRemote(1/120);race.tick(1/120,gas,brake,(held.right||0)-(held.left||0),!!held.hand,!!held.nitro);pending-=1/120}
  if(race.online)broadcastPose();
  else if(race.time-savedAt>2){checkpoint();savedAt=race.time}
  if(!present&&!race.finished)return;
- engine(race.rpm,gas);updateHud();drawDrive(brake);
+ engine(race.rpm,gas||race.boosting);updateHud();drawDrive(brake);
  if(race.finished)finish()
 }
 window.addEventListener('resize',()=>{if(!view)return;if(state==='menu')view.menu(angle);else{view.size(true);drawDrive(false);weatherFX(race)}});

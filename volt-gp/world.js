@@ -259,8 +259,8 @@ function environment(){
  }
  const t=texture(c.canvas);t.mapping=T.EquirectangularReflectionMapping;return t
 }
-function model(id,lod,density=4){
- const cfg=cars[id],car=makeCar(...cfg.slice(1,4),id%3,lod,id,density);
+function model(id,lod,density=4,parts={}){
+ const cfg=tuned(id,parts),car=makeCar(...cfg.slice(1,4),id%3,lod,id,density,parts);
  car.traverse(o=>{if(o.isMesh){o.castShadow=!lod;o.receiveShadow=!lod}});
  const c=canvas(128,256);c.fillStyle='#000';c.shadowColor='#000';c.shadowBlur=14;
  for(let i=0;i<3;i++){c.fillRect(37,34,54,190);for(const y of [41,177])c.fillRect(20,y,88,31)}
@@ -296,7 +296,7 @@ class View {
    this.mirror=new T.WebGLRenderTarget(768,432);
    this.rivals=[];this.angle=0;this.quality=1;this.spare=null;
  }
- load(i,id){
+ load(i,id,parts={}){
    if(this.index!==i){
      this.refreshed=-Infinity;
      if(this.world)free(this.world);
@@ -313,13 +313,14 @@ class View {
      this.sky.renderOrder=-2;group.add(this.sky);
      buildWorld(group,tr,i)
    }
-   if(id!==this.id){
-     const reuse=this.spare?.id===id;
+   const look=visualKey(id,parts);
+   if(look!==this.look){
+     const reuse=this.spare?.look===look;
      if(this.spare&&!reuse)free(this.spare.car);
      if(this.paintScale===8&&this.hero){free(this.hero);this.hero=null}
-     const car=reuse?this.spare.car:model(id,false,this.paintScale);
-     if(this.hero){this.hero.removeFromParent();this.spare={id:this.id,car:this.hero}}
-     this.id=id;this.hero=car;this.root.add(car);this.refreshed=-Infinity;
+     const car=reuse?this.spare.car:model(id,false,this.paintScale,parts);
+     if(this.hero){this.hero.removeFromParent();this.spare={look:this.look,car:this.hero}}
+     this.look=look;this.id=id;this.hero=car;this.root.add(car);this.refreshed=-Infinity;
    }
  }
  size(racing=false){
@@ -330,7 +331,7 @@ class View {
  }
  grid(r){
    for(let o of this.rivals)free(o);
-   this.rivals=r.bots.map(b=>{let m=model(b.id,true);this.root.add(m);return m});
+   this.rivals=r.bots.map(b=>{let m=model(b.id,true,1,b.style);this.root.add(m);return m});
    this.driving=true;this.refreshed=-Infinity;this.quality=1;this.key.intensity=.74;this.size(true);
  }
  pose(car,s,x,yaw=0){
@@ -420,7 +421,7 @@ class View {
        if(w.position.z<0&&!b.remote)w.rotation.y=(b.drift||0)*.79-(b.steering||0)*.012
      }
    });
-   const speed=r.v/90,portrait=c.aspect<1,far=high||portrait;
+   const speed=r.v/90+(r.boosting?.39:0),portrait=c.aspect<1,far=high||portrait;
    const dist=(far?(high?10.3:8.8):6.25)+.38*speed;
    const yaw=r.head+r.slip*.33,noise=r.impact*.045+(Math.abs(r.x)>7.55?.018*speed:.003*speed);
    const bob=Math.sin(r.time*37)*.31+Math.sin(r.time*23)*.18;

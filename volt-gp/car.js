@@ -1,5 +1,35 @@
+// Uploaded graphics stay in the local profile. The raster can also be
+// decoded synchronously inside the offscreen preview worker.
+function drawVinyl(ctx,tune,x,y,w,h){
+ const txt=tune.letter||'';
+ ctx.save();ctx.translate(x,y);
+ ctx.fillStyle='#0b1019';ctx.fillRect(0,0,w,h);
+ ctx.fillStyle=tune.trim||'#ff334e';
+ for(const d of [0,1])for(let i=0;i<2;i++){
+   const k=d?w-w*.085:0;
+   ctx.beginPath();ctx.moveTo(k+i*.045*w,h);ctx.lineTo(k+(i*.045+.033)*w,0);
+   ctx.lineTo(k+(i*.045+.055)*w,0);ctx.lineTo(k+(i*.045+.022)*w,h);ctx.fill()
+ }
+ const image=tune.image;
+ if(image&&image.length===98304){
+   const tile=document.createElement('canvas');tile.width=256;tile.height=72;
+   const tc=tile.getContext('2d'),im=tc.createImageData(256,72),data=atob(image);
+   for(let i=0;i<data.length;i++)im.data[i]=data.charCodeAt(i);
+   tc.putImageData(im,0,0);
+   const area=txt?.33:.79;
+   ctx.drawImage(tile,txt?w*.085:(w-w*area)/2,h*.025,w*area,h*.95)
+ }
+ if(txt){
+   ctx.font='italic 900 '+Math.round(h*.74)+'px Arial,sans-serif';
+   ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.fillText(txt,w*(image?.66:.5),h*.545,w*(image?.46:.78))
+ }
+ ctx.restore()
+}
+const visualKey=(id,p={})=>[id,p.paint,p.trim,p.letter,p.imageId,p.rims,p.led].join('|');
 // One metre per world unit. All rigid parts sharing a finish are batched.
-function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
+function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
+  const personal=!!(tune.image||tune.letter);
   const T=THREE, car=new T.Group(), wheels=[], tau=Math.PI*2;
   const kind=cars[id]?.[8]||'',word=cars[id]?.[9]||'VOLT',retro=kind==='classic',hyper=kind==='hyper',old=kind==='lotus';
   const mat=(color,metalness=.1,roughness=.45,props={})=>
@@ -15,7 +45,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
     metal=lod?cf:mat(0x657185,.81,.24), gold=mat(0xffcb25,.25,.35),
     glass=lod?cf:mat(0x152744,.7,.1), white=lod?trim:mat(0xfafdfd,.18,.23),
     brake=mat(0xff1837,.15,.3,{emissive:0xff0011,emissiveIntensity:.5});
-  const rings=mat(({classic:0x262427,lotus:0xf9eacf,will:0xffffff,silver:0x05dbcf,env:0x79ff1c,audi:0xff3516,spark:0xeaeaea,gravity:0x77c8fc,hyper:0x262739})[kind]||0xffcb25,.25,.4);
+  const rings=mat(tune.rims?0xffbe38:({classic:0x262427,lotus:0xf9eacf,will:0xffffff,silver:0x05dbcf,env:0x79ff1c,audi:0xff3516,spark:0xeaeaea,gravity:0x77c8fc,hyper:0x262739})[kind]||0xffcb25,.25,.4);
   if(!lod){
     for(const m of [cf,...(hyper?[trim]:[])]){
       m.onBeforeCompile=shader=>{
@@ -125,7 +155,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
   }[kind];
   // 8192 × 3072 at full density. Keep the wide wing, number panel, tyre
   // and twenty sponsor fields in one atlas to minimise material changes.
-  const canvas=document.createElement('canvas'),s=lod?1:density,H=384;
+  const canvas=document.createElement('canvas'),s=lod?1:density,H=personal?456:384;
   // Small marks in unreadable areas are original, team-specific designs.
   const badges={
     classic:['Corsa Milano','Scuderia 19','OFFICINA','Italia'],
@@ -273,6 +303,10 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
       c.restore()
     }
   }
+  if(personal){
+    tiles[20]=[0,388,312,66];drawVinyl(c,tune,...tiles[20]);
+    drawVinyl(c,tune,0,0,1024,128)
+  }
   let map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;map.anisotropy=16;
   const label=mat(0xffffff,.07,.45,{map,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   function decal(x,y,z,w,h,rx,ry,rect){
@@ -294,7 +328,14 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
       function rim(m,r,d,at=edge){
         add(new T.TorusGeometry(r,d,lod?3:6,lod?24:88).rotateY(Math.PI/2),m,at,0,0);
       }
-      rim(rings,.293,kind?.009:.007);
+      rim(rings,.293,tune.rims?.016:kind?.009:.007);
+      if(tune.rims){
+        rim(rings,.23,.012,edge+side*.014);
+        for(let i=0;i<8;i++){
+          const a=tau*i/8;
+          box(rings,edge+side*.055,.135*Math.cos(a),.135*Math.sin(a),.009,.159,.017,a)
+        }
+      }
       rod(lod?tyre:cf,[-w+.01,0,0],[w-.01,0,0],.221);
       if(!lod){
         // Bead line, tyre grooves and brushed steel brake rotor.
@@ -578,7 +619,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
       shell(deck,[[-.724,.165,.45,.514,d*.456],[.05,.375,.541,.643,d*.512],[.68,.346,.483,.654,d*.55],[1.55,.194,.325,.491,d*.393]]);
       rod(trim,[d*.88,.123,-.717],[d*.879,.125,.854],.02);
       rod(trim,[d*.743,.48,-.641],[d*.847,.614,.634],.016);
-      decal(d*.926,.362,.151,1.05,.181,0,d*Math.PI/2,[264,132,744,240]);
+      if(!personal)decal(d*.926,.362,.151,1.05,.181,0,d*Math.PI/2,[264,132,744,240]);
       box(tyre,.838*d,.334,-2.266,.256,.33,.213,-.005);
       box(trim,.537*d,.087,-2.346,.954,.036,.39,-.07);
       box(body,.545*d,.139,-2.337,.936,.072,.336,-.12);
@@ -649,7 +690,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
       box(trim,.78*x,.212,-2.28,.071,.019,.424,-.295);
     }
     shell(trim,[[-.483,.01,.46,.51,.832*x],[-.27,.016,.476,.539,.85*x],[.04,.015,.496,.55,.853*x],[.43,.019,.443,.493,.825*x],[.77,.026,.338,.41,.725*x],[1.22,.013,.21,.233,.509*x]]);
-    if(kind!=='audi'&&lod)decal(.876*x,.392,-.073,.559,.138,0,x*Math.PI/2,[264,132,744,240]);
+    if(!personal&&kind!=='audi'&&lod)decal(.876*x,.392,-.073,.559,.138,0,x*Math.PI/2,[264,132,744,240]);
     box(cf,.865*x,.141,.32,.034,.101,1.9);
     box(trim,.884*x,.164,.269,.006,.02,1.613);
     if(!lod)for(let i=0;i<6;i++)box(cf,.515*x,.616+extra-.009*i,.205+.048*i,.245,.016,.019,.07,x*.13);
@@ -700,7 +741,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
       rod(stroke,[.215*d,.514,-.974],[.55*d,.581,-.409],.012);
       if(kind==='audi'){
         for(let j=0;j<4;j++){
-          box(metal,d*.874,.39,-.278+j*.134,.012,.342,.071,.452);
+          if(!personal)box(metal,d*.874,.39,-.278+j*.134,.012,.342,.071,.452);
           add(new T.TorusGeometry(.077,.008,5,20).rotateY(Math.PI/2),white,.885*d,.392,.264+j*.108)
         }
         box(trim,0,.958,2.437,1.011,.036,.05)
@@ -762,6 +803,16 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
       }
       g.computeVertexNormals();add(g,label)
     }
+    if(personal){
+      const start=retro?-1.88:old?-2.38:hyper?-1.08:id<=12?-.935:-.56;
+      for(const d of [-1,1])wrapSide(20,start,d,retro?-.631:old?-.48:id===15?-.163:-.04,retro?.374:old?.305:.38,retro?.636:old?.67:id===15?.61:id<=12?.95:.76,retro?.167:old?.138:.166,.014);
+      if(retro){
+        // The vintage car has a rounded tail in place of a rear wing.
+        skin(20,-1.88,1,1.692,0,.427,.126)
+      }else if(!old&&!hyper&&id<=12){
+        for(const d of [-1,1])skin(20,-.935,d,.42,d*.546,.462,.153)
+      }
+    }
     if(!lod)for(const d of [-1,1]){
       if(retro){
         wrapSide(16,-1.88,d,-.518,.508,.334,.058);
@@ -776,7 +827,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
         rod(metal,[d*.324,.617,.718],[d*.476,.427,.784],.009);
       }else if(old){
         top(16,d*.635,.579,.515,.186,.155);
-        wrapSide(19,-2.38,d,-.457,.308,.32,.052);
+        if(!personal)wrapSide(19,-2.38,d,-.457,.308,.32,.052);
         if(d===-1)both(17,.854,.353,.676,.177,.062);
         top(18,d*.725,.173,-2.194,.232,.057,-.126);
         for(let j=0;j<5;j++){
@@ -786,8 +837,8 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
           rod(metal,[.392*d,.212,z+.132],[.27*d,.27,1.851],.023)
         }
       }else if(hyper){
-        wrapSide(17,-1.08,d,-.104,.458,.512,.076);
-        wrapSide(18,-1.08,d,-.113,.391,.274,.041);
+        if(!personal)wrapSide(17,-1.08,d,-.104,.458,.512,.076);
+        if(!personal)wrapSide(18,-1.08,d,-.113,.391,.274,.041);
         wrapSide(19,-1.08,d,.296,.285,.318,.053);
         skin(16,-2.49,d,-1.745,.244*d,.153,.045);
         for(let j=0;j<5;j++){
@@ -812,7 +863,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
         for(let j=0;j<8;j++)box(cf,d*.905,.314+j*.031,.967,.079,.011,.147,.12)
       }else{
         const blue=kind==='will',pap=kind==='papaya',red=kind==='audi';
-        if(!red)wrapSide(1,-.56,d,-.062,.375,.503,.133,.006);
+        if(!red&&!personal)wrapSide(1,-.56,d,-.062,.375,.503,.133,.006);
         if(red){
           // Separate the four rings from both captions.
           wrapSide(16,.115,d,.93,.579,.31,.06);
@@ -928,6 +979,14 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4){
         for(let i=0;i<3;i++){const a=i*tau/3;rod(metal,[0,.36,-2.221],[.045*Math.sin(a),.36+.008*Math.cos(a),-2.221+.045*Math.cos(a)],.004)}
         top(3,0,.435,-1.819,.228,.065,.17);top(10,0,.421,-1.913,.182,.054,.17)}
       if(red){top(3,0,.351,-2.379,.197,.064,.17)}
+    }
+  }
+  if(tune.led){
+    const light=mat(0x7afaff,.13,.18,{emissive:0x00caff,emissiveIntensity:2});
+    for(const d of [-1,1]){
+      const x=d*(retro?.39:old?.54:.83);
+      box(light,x,.116,.01,.051,.035,1.72);
+      box(light,d*.23,retro?.34:.167,retro?1.77:2.16,.403,.025,.022)
     }
   }
   finish(car);

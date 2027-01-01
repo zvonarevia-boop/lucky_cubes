@@ -1,8 +1,8 @@
 'use strict';
 // WebGL-free renderer. Rasterize the same car meshes to reusable sprites with
 // a depth buffer and interpolated vertex lighting, then project the circuit.
-function carSprite(id,angle,front,width){
- const car=makeCar(...cars[id].slice(1,4),id%3,width<300,id,width>=1900&&globalThis.navigator?.deviceMemory>=8?8:4);
+function carSprite(id,angle,front,width,parts={}){
+ const car=makeCar(...tuned(id,parts).slice(1,4),id%3,width<300,id,width>=1900&&globalThis.navigator?.deviceMemory>=8?8:4,parts);
  const camera=new T.PerspectiveCamera(front?27:38,1,.05,30);
  const radius=front?8:6.25;
  camera.position.set(Math.sin(angle)*radius,front?2.02:2.3,Math.cos(angle)*radius);
@@ -70,7 +70,7 @@ class LiteView {
  constructor(el){this.el=el;this.c=el.getContext('2d',{alpha:false,desynchronized:true});this.scenery=new Map();this.quality=1;this.sprites={};this.road=asphalt();this.catalog=new Map();
    const mip=canvas(1024,1024);mip.drawImage(this.road,0,0,1024,1024);this.mip=mip.canvas;
    if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined')try{
-     const worker=this.worker=new Worker('paint-worker.js?v=13');
+     const worker=this.worker=new Worker('paint-worker.js?v=14');
      worker.onerror=()=>{worker.terminate();this.busy=this.worker=null;if(this.preview)this.menu(this.preview.angle,true)};
      worker.onmessage=({data:{key,bitmap}})=>{
        this.busy=null;
@@ -99,11 +99,12 @@ class LiteView {
    const data=this.preview;
    if(!this.catalog.has(data.key)){this.busy=data.key;this.worker.postMessage(data)}
    else if(!data.angle&&data.id===8&&typeof shopCar==='function'){
-     const id=shopCar(),key=id+'/'+data.width+'/0.000';
-     if(!this.catalog.has(key)){this.busy=key;this.worker.postMessage({...data,id,key})}
+     const id=shopCar(),parts=partsFor(id),key=visualKey(id,parts)+'/'+data.width+'/0.000';
+     if(!this.catalog.has(key)){this.busy=key;this.worker.postMessage({...data,id,key,parts})}
    }
  }
- load(i,id){
+ load(i,id,parts={}){
+   this.parts=parts;
    if(i!==this.index){this.tr=circuits[i];this.index=i;
      const ready=this.scenery.get(i);
      if(ready){Object.assign(this,ready);this.id=id;return}
@@ -141,7 +142,16 @@ class LiteView {
  }
  grid(r){
    this.preview=null;this.paintKey='';this.paddock=null;this.backKey='';this.quality=1;this.size(true);this.lastS=null;
-   for(const i of [this.id,...r.bots.map(o=>o.id)])if(!this.sprites[i]||(i===this.id&&this.sprites[i].width<1400)){this.sprites[i]=carSprite(i,0,false,i===this.id?1400:288);this.upload(this.sprites,i)}
+   this.spriteLooks??={};
+   for(const car of [r,...r.bots]){
+     const hero=car===r,parts=hero?this.parts:car.style||{};
+     const id=hero?'hero':car.id,look=visualKey(car.id,parts);
+     if(this.spriteLooks[id]!==look){
+       this.sprites[id]?.close?.();this.spriteLooks[id]=look;
+       this.sprites[id]=carSprite(car.id,0,false,hero?1400:288,parts);
+       this.upload(this.sprites,id)
+     }
+   }
  }
  backdrop(theta,hi){
    const {w,h,c,sky}=this;
@@ -155,8 +165,8 @@ class LiteView {
  menu(angle=0,force=false){
    this.size();let {w,h,c}=this;
    const width=angle?Math.min(1536,Math.round(w*.71)):Math.min(2640,Math.max(1664,Math.round(w*.72)));
-   const key=this.id+'/'+width+'/'+angle.toFixed(3);
-   this.preview={key,id:this.id,angle,width};
+   const key=visualKey(this.id,this.parts)+'/'+width+'/'+angle.toFixed(3);
+   this.preview={key,id:this.id,angle,width,parts:this.parts};
    const stamp=key+'/'+this.index+'/'+w+'/'+h;
    if(!force&&this.paintKey===stamp)return;
    let pic=this.catalog.get(key);
@@ -164,7 +174,7 @@ class LiteView {
      this.nextPreview();
      return
    }
-   if(!pic){pic=carSprite(this.id,Math.PI+.94-angle,true,width);this.remember(key,pic)}
+   if(!pic){pic=carSprite(this.id,Math.PI+.94-angle,true,width,this.parts);this.remember(key,pic)}
    this.poster=pic;this.paintKey=stamp;
    const port=w<h,hh=h*(port?.5:.414);
    // The environment is invariant under turntable rotation.
@@ -458,17 +468,23 @@ class LiteView {
    if(inside){
      liteMirrors(this,r,a);c.restore();return
    }
-   const img=this.sprites[this.id],b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
+   const img=this.sprites.hero,b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
    c.save();c.translate(w/2,h*.85);c.scale(1,.3);glow(c,0,0,b*.67,'#020409fb');c.restore();
    this.tagTop=.85-bh/h;
    c.drawImage(img,(w-b)/2,h*.85-bh,b,bh);
-   if((tr.precip||r.hazard||r.hand||Math.abs(r.x)>7.55)&&r.v>4){
-     const soil=r.hazard==='mud'||Math.abs(r.x)>7.55;
-     c.fillStyle=soil?'#765039ac':'#c3d9ee74';
-     for(let i=0;i<105;i++){
-       const life=wrap(i*.618+now*2.15,1);
-       const p=project(r.s-1.42-life*3.42,r.x+(i%2?1:-1)*(.78+life*(1.3+.38*Math.cos(i*13))),.07+life*(1-life)*(1.43+Math.cos(i)*1.13));
-       if(p){c.beginPath();c.arc(p[0],p[1],p[2]*.007+.9,0,tau);c.fill()}
+   const pulse=r.splash,tail=pulse?clamp(1-(now-pulse.at)/.58,0,1):0;
+   if((tr.precip||r.hazard||r.hand||Math.abs(r.x)>7.55||tail)&&r.v>4){
+     const soil=r.hazard==='mud'||Math.abs(r.x)>7.55||(tail&&pulse.mud);
+     const strength=Math.min(1,r.v/30)*((r.hazard==='water'?1.16:soil?.9:.66)+tail*(pulse?.power||0)*1.11);
+     const amount=Math.round((80+strength*87)*this.quality);
+     for(let i=0;i<amount;i++){
+       const life=wrap(i*.618+now*(2.15+.19*Math.sin(i)),1),d=i%2?1:-1;
+       const force=strength*(1+d*.33*tail*(pulse?.bias||0));
+       const p=project(r.s+(i%3?-1:1)*1.42-life*3.18,r.x+d*(.78+life*force*(1.1+.73*Math.cos(i*13))),.07+life*(1-life)*(2.68+Math.cos(i)*1.81)*force);
+       if(!p||p[1]>h*1.1)continue;
+       const k=p[2]*(.003+.013*(i%9)/9)*force+.55;
+       c.fillStyle=soil?(i%3?'#74452dd0':'#b99056ba'):(i%4?'#d7f0ffb3':'#79addb9a');
+       c.beginPath();c.ellipse(p[0],p[1],k,k*(soil?1.13:1.75),d*.9*(life-.5),0,tau);c.fill()
      }
    }
    this.precipitation(c,r,a,point,now,true);
