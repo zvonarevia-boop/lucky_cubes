@@ -25,7 +25,7 @@ try{
    profile.own=[...new Set(profile.own)].filter(i=>i!==8&&selectable.includes(i));
    if(!availableCars().includes(profile.car))profile.car=8;
    const d=JSON.parse(localStorage.getItem(resumeKey));
-   if(d&&circuits[d.track]&&availableCars().includes(d.id)&&Array.isArray(d.bots)&&d.bots.length===7&&d.serial!==profile.lastPaid)resumeData=d
+   if(d?.garage15&&circuits[d.track]&&availableCars().includes(d.id)&&Array.isArray(d.bots)&&d.bots.length===7&&d.serial!==profile.lastPaid)resumeData=d
  }
 }catch{}
 // Only change an existing graphics preference once on upgrade. Preserve bindings.
@@ -38,6 +38,18 @@ if(!profile.keys.nitro){
 if(!profile.season14){
  profile.season14=true;profile.track=0;
  profile.previousRecords=profile.records;profile.records=[]
+}
+// One-time garage reset. Keep earned ranks, circuits, records, controls and
+// privately uploaded artwork. Old race snapshots must not restore a sold car.
+if(!profile.garage15){
+ const designs={};
+ for(const id of selectable){
+   const {paint,trim,letter,image,imageId}=profile.parts?.[id]||{};
+   if(paint||trim||letter||image)designs[id]={paint,trim,letter,image,imageId}
+ }
+ Object.assign(profile,{garage15:true,credits:0,car:8,track:0,own:[],parts:{},designs});
+ resumeData=null;delete profile.lastPaid;
+ try{localStorage.removeItem(resumeKey)}catch{}
 }
 profile.unlocked=clamp(profile.unlocked|0,0,circuits.length-1);
 profile.track=clamp(profile.track|0,0,profile.unlocked);
@@ -52,6 +64,7 @@ const partsFor=id=>profile.parts[id]||{};
 const performanceLevels=id=>(partsFor(id).motor||0)+(partsFor(id).tyres||0);
 function blocked(track,id){
  if(track>profile.unlocked)return 'Займите первое место на трассе «'+circuits[track-1].name+'»';
+ if(track===0&&id!==8)return 'Первый этап · только Rosso 19';
  if(id===8&&track>=3)return 'Для этапов 4–10 нужен другой болид';
  if(id===8&&track===2&&performanceLevels(8)<3)return 'Rosso 19 · мотор и сцепление — '+performanceLevels(8)+' из 3 нужных уровней';
  return ''
@@ -66,7 +79,7 @@ function awardStage(r){
  if(r.tr.id===9)profile.champion=true
 }
 function selectTrack(i){
- if(i<=profile.unlocked){profile.track=i;save();showMenu();return}
+ if(i<=profile.unlocked){profile.track=i;if(!i)profile.car=8;save();showMenu();return}
  openDialog('locked','Этап '+(i+1)+' · '+circuits[i].name,'<p>'+blocked(i,profile.car)+'.</p><p>За первое место · '+price(prizeFor(profile.laps,1,8,profile.manual,i))+' '+coin+'</p>',
  [['К текущему этапу',()=>selectTrack(profile.unlocked)],['Закрыть',closeDialog]])
 }
@@ -83,6 +96,11 @@ function stageCards(page=profile.track){
 function showAdmission(){
  const i=profile.track,car=profile.car,reason=blocked(i,car);
  if(!reason)return false;
+ if(i===0){
+   openDialog('admission','Кубок Rosso','<p>На первом этапе все пилоты едут на Rosso 19.</p>',
+    [['Выбрать Rosso 19',()=>selectTrack(0)],['Назад',closeDialog]]);
+   return true
+ }
  const third=i===2;
  openDialog('admission','Допуск к этапу','<p>'+reason+'.</p>'+(third?'<p>Купите любые три из шести улучшений мотора и сцепления или выберите другой болид.</p>':''),
  [[third?'Тюнинг Rosso 19':availableCars().length>1?'Выбрать болид':'В магазин',()=>showMenu(third||availableCars().length>1?2:1,third?8:availableCars()[1]||shopCar())],['Назад',closeDialog]]);
@@ -94,7 +112,10 @@ const components={
  tyres:['Сцепление','+5,2% к сцеплению и +4% к старту',[300,600,1200]],
  sound:['Звук двигателя','Более насыщенный выхлоп',[180,350,600]],
  sub:['Сабвуфер','Низкие частоты двигателя',[450]],
- rims:['Золотые диски','Обод и спицы',[320]],led:['Ледяной неон','Подсветка порогов и кормы',[500]]
+ rims:['Золотые диски','Обод и спицы',[320]],led:['Неон','Пороги, корма и свет на асфальте',[500]],
+ halos:['Светящиеся обода','Неоновые кольца на всех колёсах',[420]],
+ tips:['Титановый выхлоп','Расширенные синие насадки',[380]],
+ wing:['Антикрыло GT','Карбон и двойная плоскость',[690]]
 };
 function fitPart(id,patch,cost=0){
  if(!availableCars().includes(id)||cost>profile.credits)return false;
@@ -113,7 +134,9 @@ function install(id,k){
  if(level===max&&max!==1)return;
  const cost=pricing[level]||0;
  const patch=max===1?{[k+'Owned']:true,[k]:!p[k]}:{[k]:level+1};
- if(fitPart(id,patch,cost)&&(k==='sound'||k==='sub'))previewSound(id)
+ const ok=fitPart(id,patch,cost);
+ if(ok&&(k==='sound'||k==='sub'))previewSound(id);
+ return ok
 }
 function previewSound(id){
  if(!profile.audio)return;
@@ -123,6 +146,15 @@ function previewSound(id){
  setTimeout(()=>{if(state==='menu')engine(.71,true,spec)},200);
  setTimeout(()=>{if(state==='menu')engine(0,0)},670)
 }
+let fitting='';
+function showDecor(id,k){
+ const list=$('partsList'),scroll=list.scrollTop,p=partsFor(id);
+ fitting=k===fitting?'':k;
+ const look=fitting?{...p,[fitting]:true}:p;
+ angle=fitting==='tips'||fitting==='wing'?3.26:0;
+ view.load(profile.track,id,look);view.menu(angle);
+ drawPit(id);list.scrollTop=scroll
+}
 function drawPit(id){
  const p=partsFor(id),cfg=tuned(id,p),list=$('partsList');
  const box=$('pit');
@@ -131,11 +163,25 @@ function drawPit(id){
  $('pitStats').textContent=cfg[4]+' км/ч · 0–100 за '+sprintTime(id,p).toFixed(2).replace('.',',')+' с';
  all('[data-pit]').forEach((el,i)=>{
    el.classList.toggle('active',i===pitPage);
-   el.onclick=()=>{pitPage=i;drawPit(id)}
+   el.onclick=()=>{pitPage=i;if(fitting)showDecor(id,'');else drawPit(id)}
  });
  list.replaceChildren();list.scrollTop=0;
  if(pitPage===1){paintShop(id,list);return}
- for(const k of (pitPage===0?['motor','tyres','sound','sub']:['rims','led'])){
+ if(pitPage===2){
+   const palette=document.createElement('div');palette.className='palette';palette.innerHTML='<b>Цвет неона</b>';
+   glowColors.forEach((color,i)=>{
+     const btn=document.createElement('button');btn.style.setProperty('--swatch',color);
+     btn.setAttribute('aria-label',['Голубой','Малиновый','Фиолетовый','Лаймовый','Оранжевый'][i]);
+     btn.setAttribute('aria-pressed',(p.hue||0)===i);
+     btn.onclick=()=>{
+       const trial=fitting;
+       if(fitPart(id,{hue:i})&&(trial||!p.led&&!p.halos))showDecor(id,trial||'led')
+     };
+     palette.append(btn)
+   });
+   list.append(palette)
+ }
+ for(const k of (pitPage===0?['motor','tyres','sound','sub']:['led','halos','wing','tips','rims'])){
    const [label,desc,prices]=components[k],single=prices.length===1;
    const level=single?Number(!!p[k+'Owned']):p[k]||0,cost=prices[level]||0;
    const row=document.createElement('div'),b=document.createElement('button');
@@ -145,7 +191,22 @@ function drawPit(id){
    b.disabled=cost>profile.credits||!cost&&!single;
    b.title=cost>profile.credits?'Не хватает '+price(cost-profile.credits):label;
    b.setAttribute('aria-label',label+' · '+(cost?'Купить за '+price(cost):b.textContent));
-   b.onclick=()=>{b.disabled=true;const scroll=list.scrollTop;install(id,k);list.scrollTop=scroll};
+   b.onclick=()=>{
+     b.disabled=true;const scroll=list.scrollTop;
+     if(install(id,k)&&pitPage===2&&(k==='wing'||k==='tips')){angle=3.26;view.menu(angle)}
+     list.scrollTop=scroll
+   };
+   if(k==='motor'){
+     row.className+=' motorRow';b.innerHTML='Осмотреть ›';b.disabled=false;b.title='Посмотреть мотор и улучшения';
+     b.setAttribute('aria-label','Двигатель · открыть улучшения');
+     b.onclick=e=>{e.stopPropagation();motorShop(id)};row.onclick=()=>motorShop(id)
+   }else if(pitPage===2&&cost){
+     const tryOn=document.createElement('button');tryOn.className='tryOn';
+     tryOn.textContent=fitting===k?'Снять':'Примерить';
+     tryOn.setAttribute('aria-pressed',fitting===k);
+     tryOn.setAttribute('aria-label',tryOn.textContent+' · '+label);
+     tryOn.onclick=()=>showDecor(id,k);row.append(tryOn)
+   }
    row.append(b);list.append(row)
  }
  const note=document.createElement('p');
@@ -170,6 +231,10 @@ function paintShop(id,list){
  };
  text.oninput=trim.oninput=color.oninput=redraw;redraw();
  $('clearVinyl').onclick=()=>{text.value='';image=imageId=undefined;file.value='';redraw()};
+ if(profile.designs?.[id]){
+   const restore=document.createElement('button');restore.className='restorePaint';restore.textContent='Вернуть прежнюю окраску и наклейки';
+   restore.onclick=()=>fitPart(id,profile.designs[id]);list.append(restore)
+ }
  $('factory').onclick=()=>fitPart(id,{paint:undefined,trim:undefined,image:undefined,letter:'',imageId:undefined});
  apply.onclick=()=>fitPart(id,data());
  file.onchange=async()=>{
@@ -194,7 +259,7 @@ const shopCar=()=>shop.find(i=>i!==8&&!profile.own.includes(i))??profile.car;
 function forgetRun(){resumeData=null;try{localStorage.removeItem(resumeKey)}catch{}}
 function checkpoint(){
  if(!race||race.online||race.finished||!['race','paused'].includes(state)||race.time<.01)return;
- const {tr,cfg,...data}=race;data.track=tr.id;
+ const {tr,cfg,...data}=race;data.track=tr.id;data.garage15=true;
  resumeData=data;
  try{localStorage.setItem(resumeKey,JSON.stringify(data))}catch{}
 }
@@ -228,6 +293,7 @@ function setMode(manual){
  $('shifts').hidden=!manual
 }
 function showMenu(t=0,id=profile.car){
+ fitting='';
  clearInterval(settleTimer);closeDialog();state='menu';tab=t;chosen=id;angle=0;resetKeys();engine(0,0);
  if(view.seatRig){view.seatRig.base.remove?.();view.seatRig.visor?.remove?.();view.seatRig=null;$('interior').width=1;$('interior').height=1}
  $('hud').hidden=true;$('menu').hidden=false;
@@ -249,10 +315,11 @@ function showMenu(t=0,id=profile.car){
    cur.onclick=()=>showMenu(2);
    cta.innerHTML='<span>На старт</span>'+icon('double');cta.onclick=start;
    const reason=blocked(profile.track,profile.car);
+   if(!profile.track&&!reason&&!rec&&!old)$('best').textContent='Первый этап · только Rosso 19';
    if(reason){
      $('best').textContent=reason;
-     cta.innerHTML='<span>'+(profile.track===2?'В гараж':'Сменить болид')+'</span>'+icon('double');
-     cta.onclick=()=>showMenu(availableCars().length>1||profile.track===2?2:1,profile.track===2?8:availableCars()[1]||shopCar())
+     cta.innerHTML='<span>'+(!profile.track?'Выбрать Rosso 19':profile.track===2?'В гараж':'Сменить болид')+'</span>'+icon('double');
+     cta.onclick=!profile.track?()=>selectTrack(0):()=>showMenu(availableCars().length>1||profile.track===2?2:1,profile.track===2?8:availableCars()[1]||shopCar())
    }
    stageCards()
  }else{
@@ -272,14 +339,19 @@ function showMenu(t=0,id=profile.car){
    if(t===1&&owned){
      cur.innerHTML='Тюнинг'+icon('chev');cur.onclick=()=>showMenu(2,id)
    }
-   if(owned){
+   if(owned&&id!==8&&!profile.track){
+     cta.innerHTML='<span>Выбрать для этапа 2</span>'+icon('double');
+     cta.onclick=()=>{profile.car=id;profile.track=1;save();showMenu()}
+   }else if(owned){
      cta.innerHTML='<span>'+(profile.car===id?'На старт':'Выбрать')+'</span>'+icon('double');
      cta.onclick=profile.car===id?start:()=>{profile.car=id;save();showMenu()}
+   }else if(!profile.unlocked){
+     cta.disabled=true;cta.textContent='После победы в Альпах'
    }else if(profile.credits>=car[7]){
      cta.innerHTML='<span>Купить</span>'+coin+price(car[7]);
      cta.onclick=()=>{
-       if(id===8||profile.credits<car[7]||profile.own.includes(id))return;
-       profile.own.push(id);profile.car=id;profile.credits-=car[7];save();showMenu(1,id)
+       if(!profile.unlocked||id===8||profile.credits<car[7]||profile.own.includes(id))return;
+       profile.own.push(id);profile.car=id;if(!profile.track)profile.track=1;profile.credits-=car[7];save();showMenu(1,id)
      }
    }else{
      cta.disabled=true;cta.innerHTML='Не хватает '+coin+price(car[7]-profile.credits)
@@ -578,7 +650,7 @@ window.addEventListener('keydown',e=>{
  if(e.altKey||e.ctrlKey||e.metaKey)return;
  const code=e.code;
  if(dialog==='keys'&&binding){e.preventDefault();if(!e.repeat)assignKey(code);return}
- if(code==='Escape'&&['keys','duel','resume','pilot','locked','admission','storage'].includes(dialog)){shutdown();clearLink();closeDialog();return}
+ if(code==='Escape'&&['keys','duel','resume','pilot','locked','admission','storage','motor'].includes(dialog)){shutdown();clearLink();closeDialog();return}
  const k=actionOf(code);
  if(!k||state==='menu'||state==='finish')return;
  e.preventDefault();

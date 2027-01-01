@@ -259,6 +259,74 @@ function environment(){
  }
  const t=texture(c.canvas);t.mapping=T.EquirectangularReflectionMapping;return t
 }
+// An instanced translucent plume. Keep the first billboards at the actual
+// tailpipe and widen the wake with speed. After release the last puffs drift out.
+function exhaustTrail(car){
+ const {outlets}=car.userData;
+ const g=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1));
+ const n=48,ports=[],seeds=[],rnd=randomSource(416);
+ for(let i=0;i<n;i++){
+   ports.push(...outlets[i%outlets.length]);
+   seeds.push((i+.35)/n,rnd(),rnd(),rnd())
+ }
+ g.instanceCount=n;
+ g.setAttribute('origin',new T.InstancedBufferAttribute(new Float32Array(ports),3));
+ g.setAttribute('seed',new T.InstancedBufferAttribute(new Float32Array(seeds),4));
+ const t={value:new T.Vector4()};
+ const mat=new T.ShaderMaterial({uniforms:{flow:t},transparent:true,depthWrite:false,
+   vertexShader:`attribute vec3 origin;attribute vec4 seed;uniform vec4 flow;
+    varying vec2 coord;varying float life,alpha;
+    void main(){
+      coord=uv*2.-1.;
+      life=fract(seed.x+flow.x*2.08);
+      alpha=step(flow.y,life)*step(life,flow.z);
+      float drift=sign(origin.x);
+      vec3 p=origin;
+      p.x+=life*(drift*(.21+.53*seed.w)+.31*sin(seed.z*58.+life*5.));
+      p.y+=life*(.26+seed.z*.47)+.071*life*sin(life*7.+seed.y*42.);
+      p.z+=life*(1.9+flow.w*1.1+.44*seed.y);
+      vec4 v=modelViewMatrix*vec4(p,1.);
+      v.xy+=coord*(.064+life*(.29+seed.y*.35));
+      gl_Position=projectionMatrix*v;
+    }`,
+   fragmentShader:`varying vec2 coord;varying float life,alpha;
+    void main(){
+      float r=length(coord)+.091*sin(9.*coord.x+18.*life)*sin(7.*coord.y);
+      float mask=(1.-smoothstep(.06,1.,r))*(1.-life)*(1.-life)*alpha;
+      if(mask<.004)discard;
+      vec3 dust=mix(vec3(.054,.115,.22),vec3(.75,.85,.98),smoothstep(.06,.68,life));
+      vec3 hot=mix(vec3(.36,1.,1.),vec3(.03,.34,1.),smoothstep(0.,.11,life));
+      gl_FragColor=vec4(mix(hot,dust,smoothstep(.03,.166,life)),mask*(.46+.47*step(life,.096)));
+      #include <colorspace_fragment>
+    }`
+ });
+ const trail=new T.Mesh(g,mat);trail.name='Nitro exhaust';trail.visible=false;trail.frustumCulled=false;trail.renderOrder=6;trail.layers.set(1);
+ car.add(trail);
+ let fired=false,begin=0,stop=-1;
+ car.userData.puff=(time,driver)=>{
+   if(!driver||!time){trail.visible=fired=false;stop=-1;return}
+   if(driver.boosting){
+     if(!fired)begin=time-.026;
+     stop=time
+   }
+   fired=!!driver.boosting;
+   trail.visible=time>=stop&&time-stop<.48;
+   if(trail.visible)t.value.set(time,(time-stop)*2.08,(time-begin)*2.08,Math.min(1,driver.v*.012))
+ }
+}
+function neonPool(car,parts){
+ const c=canvas(256,416),color=trimLight(parts);
+ c.save();c.translate(128,209);c.scale(1,1.66);
+ for(const d of [-1,1]){
+   glow(c,d*43,0,85,color+'b5');
+   glow(c,d*35,72,48,color+'ba');
+   for(let j=-2;j<=2;j++)glow(c,41*d,j*17,38,color+'75')
+ }
+ glow(c,0,86,42,color+'9c');c.restore();
+ const mat=new T.MeshBasicMaterial({map:texture(c.canvas),transparent:true,depthWrite:false,toneMapped:false,blending:T.AdditiveBlending});
+ const pool=new T.Mesh(new T.PlaneGeometry(4.52,6.42),mat);
+ pool.position.y=.054;pool.rotation.x=-Math.PI*.5;pool.layers.set(1);pool.renderOrder=3;car.add(pool)
+}
 function model(id,lod,density=4,parts={}){
  const cfg=tuned(id,parts),car=makeCar(...cfg.slice(1,4),id%3,lod,id,density,parts);
  car.traverse(o=>{if(o.isMesh){o.castShadow=!lod;o.receiveShadow=!lod}});
@@ -270,6 +338,8 @@ function model(id,lod,density=4,parts={}){
  }
  const sh=new T.Mesh(new T.PlaneGeometry(3.13,6.12),new T.MeshBasicMaterial({map:texture(c.canvas),transparent:true,opacity:.8,depthWrite:false}));
  sh.rotation.x=-Math.PI*.5;sh.position.y=.044;sh.layers.set(1);car.add(sh);
+   if(parts.led)neonPool(car,parts);
+   if(!lod)exhaustTrail(car);
  return car
 }
 class View {
@@ -331,7 +401,7 @@ class View {
  }
  grid(r){
    for(let o of this.rivals)free(o);
-   this.rivals=r.bots.map(b=>{let m=model(b.id,true,1,b.style);this.root.add(m);return m});
+   this.rivals=r.bots.map(b=>{let m=model(b.id,true,1,b.style);if(b.remote)exhaustTrail(m);this.root.add(m);return m});
    this.driving=true;this.refreshed=-Infinity;this.quality=1;this.key.intensity=.74;this.size(true);
  }
  pose(car,s,x,yaw=0){
@@ -381,7 +451,7 @@ class View {
    const c=this.cam,a=c.aspect,portrait=a<1,ang=.94+angle;
    const o=this.pose(this.hero,-105,0);
    this.hero.rotation.y=angle;
-   this.hero.userData.brake.emissiveIntensity=.45;
+   this.hero.userData.brake.emissiveIntensity=.45;this.hero.userData.puff(0);
    const dist=8;
    c.position.set(o.x-dist*Math.sin(.94),2.02,o.z-dist*Math.cos(.94));
    c.lookAt(o.x,.52,o.z);
@@ -400,7 +470,7 @@ class View {
    u.lightDir.value.set(Math.sin(r.head),-Math.cos(r.head));
    u.lightPower.value.set(r.lights?1:0,r.fogs?1:0);
    car.userData.lamp.emissiveIntensity=r.lights?4:0;car.userData.fogLamp.emissiveIntensity=r.fogs?4:0;
-   car.rotation.z=-r.steer*.012;
+   car.rotation.z=-r.steer*.012;car.userData.puff(r.time,r);
    car.userData.brake.emissiveIntensity=(brake||r.hand)?5:.45;
    for(let w of car.userData.wheels){
      w.rotation.order='YXZ';w.rotation.x=-r.s/.36;
@@ -413,7 +483,7 @@ class View {
      m.visible=!b.finish&&!b.dnf&&delta>(inside?-180:-30)&&delta<295;
      if(!m.visible)return;
      this.pose(m,b.s,b.x,b.remote?-b.angle:-(b.bodyTurn||0)*.012-(b.drift||0));
-     m.userData.brake.emissiveIntensity=b.brake?5:.45;
+     m.userData.puff?.(r.time,b);m.userData.brake.emissiveIntensity=b.brake?5:.45;
      m.userData.lamp.emissiveIntensity=b.lights?4:0;m.userData.fogLamp.emissiveIntensity=b.fogs?4:0;
      m.rotation.z=b.remote?0:(b.drift||0)*.1;
      for(let w of m.userData.wheels){

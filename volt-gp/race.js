@@ -64,11 +64,11 @@ function prizeFor(laps,place,field,manual,stage=0){
 }
 // Each event has a stable grid, independent of the player's purchase.
 const fields=[
- [8,8,9,8,9,9,10],[8,9,8,9,10,10,11],[8,9,9,10,10,11,12],
+ [8,8,8,8,8,8,8],[8,9,8,9,10,10,11],[8,9,9,10,10,11,12],
  [9,9,10,11,11,12,13],[9,10,11,12,12,13,14],[10,11,12,12,13,14,15],
  [11,12,12,13,14,15,16],[12,13,13,14,15,16,17],[13,13,14,15,16,16,17],[13,14,15,15,16,17,17]
 ];
-const paceByStage=[.766,.786,.815,.837,.86,.883,.902,.922,.946,.965];
+const paceByStage=[.86,.786,.815,.837,.86,.883,.902,.922,.946,.965];
 const pilots=['Лео','Ника','Кай','Вега','Марк','Алиса','Рэй'];
 const signed=a=>Math.atan2(Math.sin(a),Math.cos(a));
 // A shared longitudinal section controls the visible shoreline and both tyres.

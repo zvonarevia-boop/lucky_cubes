@@ -1,12 +1,16 @@
 'use strict';
 // WebGL-free renderer. Rasterize the same car meshes to reusable sprites with
 // a depth buffer and interpolated vertex lighting, then project the circuit.
-function carSprite(id,angle,front,width,parts={}){
+function carSprite(id,angle,front,width,parts={},ports=null){
  const car=makeCar(...tuned(id,parts).slice(1,4),id%3,width<300,id,width>=1900&&globalThis.navigator?.deviceMemory>=8?8:4,parts);
  const camera=new T.PerspectiveCamera(front?27:38,1,.05,30);
  const radius=front?8:6.25;
  camera.position.set(Math.sin(angle)*radius,front?2.02:2.3,Math.cos(angle)*radius);
- camera.lookAt(0,.52,0);camera.updateMatrixWorld();car.updateMatrixWorld();
+ camera.lookAt(0,.52,0);
+ return rasterModel(car,camera,width,ports)
+}
+function rasterModel(car,camera,width,ports=null){
+ camera.updateMatrixWorld();car.updateMatrixWorld();
  const pts=[],light=new T.Vector3(-.2,.9,.42).normalize(),eye=camera.position.clone().normalize(),half=eye.clone().add(light).normalize();
  let u=2,v=2,x=-2,y=-2;
  car.traverse(o=>{
@@ -29,14 +33,18 @@ function carSprite(id,angle,front,width,parts={}){
      const line=clamp(1-Math.abs(reflect+.31)/.054,0,1);
      const env=polish*(.085*soft+roof*roof*.335+band*.222+line*.11);
      const ao=clamp(.65+.9*p.y,.61,1);
-     const dim=(.41+.515*Math.max(n.dot(light),0)+n.y*.23+.107*soft)*ao;
-     const bright=(gloss+rim*.36+env+(n.y>.65?.053:0))*ao;
+     const dim=m.userData.neon?1.32:(.41+.515*Math.max(n.dot(light),0)+n.y*.23+.107*soft)*ao;
+     const bright=m.userData.neon?.108:(gloss+rim*.36+env+(n.y>.65?.053:0))*ao;
      p.project(camera);u=Math.min(p.x,u);v=Math.min(-p.y,v);x=Math.max(p.x,x);y=Math.max(-p.y,y);
      arr.push([p.x,-p.y,p.z,(base.r*dim+bright*.949)*255,(base.g*dim+bright)*255,(base.b*dim+bright*1.065)*255,uv?.getX(j),uv?.getY(j)])
    }
    pts.push({arr,idx:o.geometry.index.array,map:m.map?.image})
  });
  const scale=(width-2)/(x-u),h=Math.ceil((y-v)*scale)+2,c=canvas(width,h),im=c.createImageData(width,h);
+ if(ports)for(const pt of car.userData.outlets){
+   const pv=new T.Vector3(...pt).project(camera);
+   ports.push([((pv.x-u)*scale+1)/width,((-pv.y-v)*scale+1)/h])
+ }
  const z=new Float32Array(width*h).fill(10),data=im.data;
  const pixels=new Map();
  for(const {arr,idx,map} of pts){
@@ -66,11 +74,57 @@ function carSprite(id,angle,front,width,parts={}){
  for(const map of pixels.keys())map.width=map.height=1;
  return c.canvas
 }
+// The fallback also uses the exact projected outlets of each rasterized model.
+function liteGlow(c,x,y,width,parts,garage=false,angle=0){
+ if(!parts?.led)return;
+ const color=trimLight(parts);
+ c.save();c.translate(x,y);
+ if(garage){c.rotate(-.16*Math.sin(.94-angle));c.scale(width*(.51+.08*Math.abs(Math.sin(.94-angle))),width*.11)}
+ else c.scale(width*.82,width*.215);
+ c.globalCompositeOperation='lighter';
+ glow(c,0,0,1.07,color+'8e');glow(c,0,0,.76,color+'73');
+ for(const d of [-1,1])glow(c,d*.437,0,.36,color+'61');
+ c.restore()
+}
+let plumeStamp;
+function drawExhaust(c,ports,x,y,w,h,driver,time){
+ if(!ports||!driver||time<=0)return;
+ if(driver.boosting){
+   if(driver.smokeStop==null||time-driver.smokeStop>.12)driver.smokeStart=time-.029;
+   driver.smokeStop=time
+ }
+ const age=time-driver.smokeStop;
+ if(!(age>=0&&age<.48))return;
+ if(!plumeStamp){
+   const b=canvas(112,112);const rnd=randomSource(888);
+   for(let i=0;i<16;i++){
+     const a=rnd()*tau,r=rnd()*29;
+     glow(b,56+r*Math.cos(a),56+r*Math.sin(a),20+rnd()*14,i%3?'#edf5ffab':'#758aa6a6')
+   }
+   plumeStamp=b.canvas
+ }
+ c.save();
+ const n=w>180?44:16;
+ for(let j=0;j<n;j++){
+   const k=wrap(j*.61803+time*2.08,1);
+   if(k<age*2.08||k>(time-driver.smokeStart)*2.08)continue;
+   const [u,v]=ports[j%ports.length],a=x+u*w+(Math.sign(u-.5)*(.21+.106*Math.sin(j*23))+Math.sin(j*6.92+k*6)*.071)*w*k;
+   const b=y+v*h+w*k*(.132+Math.min(.163,driver.v*.0016)+Math.sin(j*72+k*2)*.091);
+   const size=w*(.072+k*(.272+.177*Math.cos(j*2.46)**2));
+   c.globalAlpha=.81*(1-k)**1.37;c.drawImage(plumeStamp,a-size*.5,b-size*.5,size,size)
+ }
+ c.globalAlpha=clamp(1-age*14,0,1);
+ for(const [u,v] of ports){
+   glow(c,x+u*w,y+v*h,w*.086,'#089ffffe');
+   glow(c,x+u*w,y+v*h,w*.04,'#e7fffffc')
+ }
+ c.restore()
+}
 class LiteView {
  constructor(el){this.el=el;this.c=el.getContext('2d',{alpha:false,desynchronized:true});this.scenery=new Map();this.quality=1;this.sprites={};this.road=asphalt();this.catalog=new Map();
    const mip=canvas(1024,1024);mip.drawImage(this.road,0,0,1024,1024);this.mip=mip.canvas;
    if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined')try{
-     const worker=this.worker=new Worker('paint-worker.js?v=14');
+     const worker=this.worker=new Worker('paint-worker.js?v=15');
      worker.onerror=()=>{worker.terminate();this.busy=this.worker=null;if(this.preview)this.menu(this.preview.angle,true)};
      worker.onmessage=({data:{key,bitmap}})=>{
        this.busy=null;
@@ -142,13 +196,13 @@ class LiteView {
  }
  grid(r){
    this.preview=null;this.paintKey='';this.paddock=null;this.backKey='';this.quality=1;this.size(true);this.lastS=null;
-   this.spriteLooks??={};
+   this.spriteLooks??={};this.outlets??={};
    for(const car of [r,...r.bots]){
      const hero=car===r,parts=hero?this.parts:car.style||{};
      const id=hero?'hero':car.id,look=visualKey(car.id,parts);
      if(this.spriteLooks[id]!==look){
        this.sprites[id]?.close?.();this.spriteLooks[id]=look;
-       this.sprites[id]=carSprite(car.id,0,false,hero?1400:288,parts);
+       this.sprites[id]=carSprite(car.id,0,false,hero?1400:288,parts,this.outlets[id]=[]);
        this.upload(this.sprites,id)
      }
    }
@@ -206,6 +260,7 @@ class LiteView {
    const sprite=this.poster;
    const bw=Math.min(w*(port?.91:.58),h*1.17),bh=bw*sprite.height/sprite.width,cx=port?w*.5:w*.66,cy=port?h*.56:h*.535;
    c.save();c.translate(cx,cy+bh*.31);c.rotate(-.16);c.scale(1,.16);glow(c,0,0,bw*.63,'#000000fc');glow(c,0,0,bw*.53,'#000000ff');c.restore();
+   liteGlow(c,cx,cy+bh*.333,bw,this.parts,true,angle);
    c.drawImage(sprite,cx-bw*.5,cy-bh*.5,bw,bh);this.nextPreview()
  }
  // Same world coordinates as WebGL. Only visible rows and local precipitation
@@ -215,7 +270,9 @@ class LiteView {
    c.save();c.translate(p[0],p[1]);
    c.fillStyle='#111827a0';c.beginPath();c.ellipse(0,b*.03,b*.55,b*.11,0,0,tau);c.fill();
    c.transform(1,0,-slip*.78,1,0,0);
+   liteGlow(c,0,b*.043,b,o.style);
    c.drawImage(this.sprites[o.id],-b*.5,-b*.56,b,b*.64);
+   if(o.remote)drawExhaust(c,this.outlets?.[o.id],-b*.5,-b*.56,b,b*.64,o.source||o,this.nosTime)
    if(o.brake)glow(c,0,-b*.123,b*.092,'#ff2a17dd');
    if(Math.abs(slip)>.075){
      c.globalAlpha=clamp(Math.abs(slip)*2.1,0,.62);
@@ -315,7 +372,7 @@ class LiteView {
  }
  drive(r,brake,high){
    const now=r.time||(typeof count==='number'?-count:0);
-   const fr=Math.floor(now*30);
+   const fr=Math.floor(now*30);this.nosTime=now;
    if(this.lastS===r.s&&this.lastCam===high&&this.lastBrake===brake&&this.prevFrame===fr&&this.lastYaw===r.head&&this.lastFog===r.fogs&&this.lastLight===r.lights&&!r.online)return;
    this.lastLight=r.lights;
    this.prevFrame=fr;this.lastYaw=r.head;this.lastFog=r.fogs;
@@ -360,7 +417,7 @@ class LiteView {
    };
    const rows=[];
    const farZ=clamp(1.7/tr.fog*(r.fogs?1.74:1),52,190);
-   const bots=r.bots.filter(b=>!b.finish&&!b.dnf).map(o=>({...o,d:raceGap(o,r)+back})).filter(o=>o.d>-.5&&o.d<farZ+5).sort((a,b)=>b.d-a.d);
+   const bots=r.bots.filter(b=>!b.finish&&!b.dnf).map(o=>({...o,source:o,d:raceGap(o,r)+back})).filter(o=>o.d>-.5&&o.d<farZ+5).sort((a,b)=>b.d-a.d);
 
    for(let i=Math.floor((r.s-back+farZ)/3);i>=Math.floor((r.s-back)/3);i--){
      let s=i*3,st=Math.max(s,r.s-back+1),pa=project(st,0,0),pb=project(s+3,0,0);
@@ -470,8 +527,9 @@ class LiteView {
    }
    const img=this.sprites.hero,b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
    c.save();c.translate(w/2,h*.85);c.scale(1,.3);glow(c,0,0,b*.67,'#020409fb');c.restore();
-   this.tagTop=.85-bh/h;
+   this.tagTop=.85-bh/h;liteGlow(c,w/2,h*.839,b,this.parts);
    c.drawImage(img,(w-b)/2,h*.85-bh,b,bh);
+   drawExhaust(c,this.outlets?.hero,(w-b)/2,h*.85-bh,b,bh,r,now);
    const pulse=r.splash,tail=pulse?clamp(1-(now-pulse.at)/.58,0,1):0;
    if((tr.precip||r.hazard||r.hand||Math.abs(r.x)>7.55||tail)&&r.v>4){
      const soil=r.hazard==='mud'||Math.abs(r.x)>7.55||(tail&&pulse.mud);

@@ -26,7 +26,9 @@ function drawVinyl(ctx,tune,x,y,w,h){
  }
  ctx.restore()
 }
-const visualKey=(id,p={})=>[id,p.paint,p.trim,p.letter,p.imageId,p.rims,p.led].join('|');
+const glowColors=['#00e6ff','#ff2566','#9b55ff','#8dff27','#ff9d16'];
+const trimLight=p=>glowColors[p.hue]||glowColors[0];
+const visualKey=(id,p={})=>[id,p.paint,p.trim,p.letter,p.imageId,p.rims,p.led,p.hue,p.halos,p.tips,p.wing].join('|');
 // One metre per world unit. All rigid parts sharing a finish are batched.
 function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
   const personal=!!(tune.image||tune.letter);
@@ -45,6 +47,8 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
     metal=lod?cf:mat(0x657185,.81,.24), gold=mat(0xffcb25,.25,.35),
     glass=lod?cf:mat(0x152744,.7,.1), white=lod?trim:mat(0xfafdfd,.18,.23),
     brake=mat(0xff1837,.15,.3,{emissive:0xff0011,emissiveIntensity:.5});
+  const glowTrim=tune.led||tune.halos?mat(trimLight(tune),.09,.27,{emissive:trimLight(tune),emissiveIntensity:2.15,toneMapped:false}):null;
+  if(glowTrim)glowTrim.userData.neon=true;
   const rings=mat(tune.rims?0xffbe38:({classic:0x262427,lotus:0xf9eacf,will:0xffffff,silver:0x05dbcf,env:0x79ff1c,audi:0xff3516,spark:0xeaeaea,gravity:0x77c8fc,hyper:0x262739})[kind]||0xffcb25,.25,.4);
   if(!lod){
     for(const m of [cf,...(hyper?[trim]:[])]){
@@ -329,6 +333,10 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
         add(new T.TorusGeometry(r,d,lod?3:6,lod?24:88).rotateY(Math.PI/2),m,at,0,0);
       }
       rim(rings,.293,tune.rims?.016:kind?.009:.007);
+      if(tune.halos){
+        rim(glowTrim,.326,.011,edge+side*.007);
+        rim(glowTrim,.224,.009,edge+side*.033)
+      }
       if(tune.rims){
         rim(rings,.23,.012,edge+side*.014);
         for(let i=0;i<8;i++){
@@ -449,8 +457,6 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
       for(let d of [-1,1]){
         if(!lod){
           for(let j=0;j<15;j++)egg(metal,d*(.556-.0062*j),.632,.02+j*.072,.01,.01,.01);
-          rod(metal,[d*.244,.353,1.285],[d*.383,.336,1.983],.046);
-          rod(cf,[d*.382,.337,1.978],[d*.385,.336,1.997],.039);
           for(let j=0;j<10;j++)rod(trim,[d*.452,.69,-1.41+j*.077],[d*.517,.563,-1.375+j*.077],.008)
         }
         link(d,-1.27);link(d,1.32);
@@ -981,15 +987,54 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
       if(red){top(3,0,.351,-2.379,.197,.064,.17)}
     }
   }
-  if(tune.led){
-    const light=mat(0x7afaff,.13,.18,{emissive:0x00caff,emissiveIntensity:2});
-    for(const d of [-1,1]){
-      const x=d*(retro?.39:old?.54:.83);
-      box(light,x,.116,.01,.051,.035,1.72);
-      box(light,d*.23,retro?.34:.167,retro?1.77:2.16,.403,.025,.022)
+  // Mouth coordinates are shared by the visible tubes and both smoke renderers.
+  const outlets=[],electric=id>=10&&id<=12;
+  const port=retro?[.51,.25,1.99,.062]:old?[.34,.46,2.18,.073]:hyper?[.107,.421,2.39,.075]:electric?[.29,.271,2.28,.074]:[.136,.46,2.278,.065];
+  const titanium=tune.tips?mat(0x298fe6,.7,.21):metal;
+  const darkBore=mat(0x080b12,.08,.64);
+  for(const d of [-1,1]){
+    for(const delta of hyper?[-.079,.079]:[0]){
+      const x=port[0]*d,y=port[1]+delta,z=port[2]+(tune.tips?.113:0),r=port[3]*(tune.tips?1.27:1);
+      const axis=k=>[x,y,z+k];
+      rod(cf,axis(-.29),axis(-.13),r*.78,r);
+      rod(titanium,axis(-.145),axis(-.016),r*.95,r*1.08);
+      if(tune.tips)rod(gold,axis(-.105),axis(-.084),r*1.028);
+      rod(metal,axis(-.017),axis(-.003),r*1.095);
+      rod(darkBore,axis(-.006),axis(.001),r*.85);
+      add(new T.TorusGeometry(r*.956,.008,5,24),titanium,x,y,z);
+      outlets.push([x,y,z+.014])
     }
   }
+  if(tune.wing){
+    const y=retro?1.006:hyper?1.337:old?1.249:electric?1.134:1.203;
+    const z=retro?1.742:hyper?2.104:old?2.19:electric?2.13:2.332;
+    const span=retro?.764:hyper||electric?1.029:old?.885:.704;
+    for(const d of [-1,1]){
+      const x=d*(retro?.265:hyper?.74:old?.60:electric?.78:.49);
+      box(cf,x,y-(retro?.213:.128),z-.066,.046,retro?.48:.29,.122,.18);
+      box(trim,d*span,y-.023,z,.034,.222,.414,-.153);
+      box(cf,d*(span+.021),y,z,.014,.124,.34,-.16)
+    }
+    box(cf,0,y,z,span*2,.056,.365,-.16);
+    box(body,0,y+.045,z+.11,2*span,.046,.138,-.27);
+    box(trim,0,y+.06,z+.182,2*span,.033,.019)
+  }
+  if(tune.led){
+    const x=retro?.564:old?.807:hyper?.976:electric?.941:.886;
+    const y=retro?.225:old?.134:hyper?.112:.126;
+    const z=retro?1.974:old?2.061:hyper?2.36:electric?2.187:2.37;
+    const span=retro?.412:old?.51:hyper?.88:electric?.482:.51;
+    for(const d of [-1,1]){
+      // Rails sit outside the curved hull, with exposed end caps below the tail.
+      rod(glowTrim,[x*d,y,-.827],[x*d,y,.858],.026);
+      rod(glowTrim,[x*d,y,.858],[x*d*.66,y+.035,1.016],.027);
+      rod(glowTrim,[x*d,y,-.827],[x*d*.65,y+.051,-1.012],.026);
+      rod(glowTrim,[d*.09,retro?.378:.175,z],[span*d,retro?.408:.185,z-.038],.024);
+      if(retro)rod(glowTrim,[d*.385,.384,-2.253],[d*.328,.251,-2.239],.015)
+    }
+    if(tune.wing)box(glowTrim,0,(retro?1.006:hyper?1.337:old?1.249:electric?1.134:1.203)+.062,(retro?1.742:hyper?2.104:old?2.19:electric?2.13:2.332)+.201,retro?1.476:1.37,.024,.021);
+  }
   finish(car);
-  car.userData={wheels,brake,lamp,fogLamp,lightX,paintWidth:canvas.width};
+  car.userData={outlets,wheels,brake,lamp,fogLamp,lightX,paintWidth:canvas.width};
   return car;
 }

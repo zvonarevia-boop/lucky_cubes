@@ -6,7 +6,7 @@ const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toStr
 const cleanName=s=>String(s||'').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,16);
 // Personal photo data never goes to the peer or signalling service.
 function publicStyle(p={}){
- const out={led:!!p.led,rims:!!p.rims,letter:typeof p.letter==='string'?p.letter.slice(0,14):''};
+ const out={wing:!!p.wing,halos:!!p.halos,tips:!!p.tips,hue:clamp(p.hue|0,0,4),led:!!p.led,rims:!!p.rims,letter:typeof p.letter==='string'?p.letter.slice(0,14):''};
  for(const k of ['paint','trim'])if(typeof p[k]==='string'&&/^#[a-f0-9]{6}$/i.test(p[k]))out[k]=p[k];
  return out
 }
@@ -55,7 +55,7 @@ function connectDuel(code,host,pilot){
    q.channel=channel;q.seen=Date.now();clearTimeout(q.deadline);clearTimeout(q.dial);
    if(channel.local){q.peer?.destroy();q.peer=null}
    setStatus('Соединение установлено');if($('retry'))$('retry').hidden=true;
-   send({k:'hello',pilot:q.pilot});ping();return true
+   send({k:'hello',pilot:q.pilot,starter:publicStyle(partsFor(8))});ping();return true
  }
  function receive(m){
    if(!active()||!m||typeof m!=='object')return;
@@ -74,6 +74,10 @@ function connectDuel(code,host,pilot){
      if(!host){
        if(!Number.isInteger(x.track)||!circuits[x.track]||![2,3,4,5].includes(x.laps))return;
        q.pilot.track=x.track;q.pilot.laps=x.laps
+     }
+     if(!q.pilot.track){
+       if(!host&&q.pilot.id!==8){q.pilot.id=8;q.pilot.style=publicStyle(partsFor(8))}
+       if(host&&q.remote.id!==8){q.remote.id=8;q.remote.style=publicStyle(m.starter||{})}
      }
      send({k:'hello',pilot:q.pilot});
      showPair();ping();return
@@ -100,7 +104,7 @@ function connectDuel(code,host,pilot){
    o.remoteTime=Number.isFinite(m.time)?m.time:race.time;
    o.forward=Number.isFinite(m.forward)?clamp(m.forward,-155,155):v*Math.cos(a);
    o.sideways=Number.isFinite(m.sideways)?clamp(m.sideways,-110,110):0;
-   Object.assign(o,{toS:clamp(s,0,race.end),toX:clamp(x,-10.6,10.6),v:clamp(v,0,131),toAngle:clamp(a,-Math.PI,Math.PI),brake:!!brake,lights:!!lights,fogs:!!fogs,stamp:Date.now()});
+   Object.assign(o,{toS:clamp(s,0,race.end),toX:clamp(x,-10.6,10.6),v:clamp(v,0,131),toAngle:clamp(a,-Math.PI,Math.PI),brake:!!brake,boosting:m.boost===true,lights:!!lights,fogs:!!fogs,stamp:Date.now()});
    if(finish>0&&s>=race.end-.1){
      o.finish=finish;o.s=race.end;o.v=0;
      if(state==='finish')updateResults()
@@ -175,9 +179,9 @@ function connectDuel(code,host,pilot){
 function duelScreen(code=invitation()){
  if(state!=='menu')return;
  const host=!code,link=code||token();
- let id=profile.car,manual=profile.manual;
- const html='<p>'+(host?circuits[profile.track].name+' · '+lapLabel(profile.laps)+' · 1 на 1':'Друг приглашает вас на гонку. Выберите машину и войдите в лобби.')+'</p>'+
- '<div class="form"><label>Ваш ник<input id="nickname" autocomplete="off" maxlength="16" placeholder="Пилот" /></label><label>Машина<select id="duelCar">'+availableCars().map(i=>'<option value="'+i+'">'+cars[i][0]+'</option>').join('')+'</select></label><label>Коробка передач<select id="duelShift"><option>Автомат</option><option>Ручная</option></select></label></div>'+
+ let id=host&&!profile.track?8:profile.car,manual=profile.manual;
+ const html='<p>'+(host?circuits[profile.track].name+' · '+lapLabel(profile.laps)+' · 1 на 1':'Друг приглашает вас на гонку. На первом этапе у всех Rosso 19. Для других этапов выберите болид.')+'</p>'+
+ '<div class="form"><label>Ваш ник<input id="nickname" autocomplete="off" maxlength="16" placeholder="Пилот" /></label><label>Машина<select id="duelCar">'+(host&&!profile.track?[8]:availableCars()).map(i=>'<option value="'+i+'">'+cars[i][0]+'</option>').join('')+'</select></label><label>Коробка передач<select id="duelShift"><option>Автомат</option><option>Ручная</option></select></label></div>'+
  '<div id="inviteBox" hidden><div class="invite"><input id="url" readonly aria-label="Ссылка на лобби"/><button id="copy">Копировать</button></div></div><div id="pair"></div><p id="connection">Соединение через WebRTC. Не закрывайте вкладку. Делитесь ссылкой только с другом.</p><button class="secondary" id="retry" hidden>Повторить подключение</button>';
  openDialog('duel',host?'Лобби':'Приглашение',html,[[host?'Создать лобби':'Войти в лобби',enter],['Назад',()=>{shutdown();clearLink();closeDialog()}]]);
  const btn=$('dialog').querySelector('.primary');btn.id='joinBtn';
@@ -208,7 +212,8 @@ function showPair(){
    let v=document.createElement('b');v.textContent=cars[p.id][0];el.append(v);$('pair').append(el)
  }
  setStatus(circuits[q.pilot.track].name+' · '+lapLabel(q.pilot.laps)+' · '+(q.channel.local?'Локально':'WebRTC')+' · '+(q.host?(q.ready?'Соперник готов':'Ждём готовности друга'):(q.ready?'Ждём старта':'Соединение установлено')));
- const lock=blocked(q.pilot.track,q.pilot.id);
+ const first=!q.pilot.track;
+ const lock=blocked(q.pilot.track,q.pilot.id)||(first&&q.remote.id!==8?'На первом этапе оба пилота должны выбрать Rosso 19':'');
  if(lock){setStatus(circuits[q.pilot.track].name+' · '+lock);b.hidden=true;return}
  b.hidden=false;b.disabled=q.host?!q.ready:q.ready;
  b.textContent=q.host?'Общий старт':q.ready?'Готов ✓':'Готов к старту';
@@ -218,7 +223,7 @@ function showPair(){
  }
 }
 function warmup(q){
- if(blocked(q.pilot.track,q.pilot.id))return;
+ if(blocked(q.pilot.track,q.pilot.id)||(!q.pilot.track&&q.remote.id!==8))return;
  q.racing=true;clearLink();
  launch(new Race(q.pilot.track,q.pilot.id,q.pilot.manual,q.pilot.laps,q.remote,q.host),true);
  $('signal').textContent='';$('hint').textContent='Готовим общий старт…';
@@ -228,7 +233,7 @@ function broadcastPose(force=false){
  if(!room?.racing||(!force&&Date.now()-(room.sent||0)<55))return;
  room.sent=Date.now();
  const scale=1-clamp(race.tr.curve(race.s)*race.x,-.32,.32);
- send({k:'pose',time:race.time,forward:race.v*Math.cos(race.angle+race.slip)/scale,sideways:race.dx,p:[++room.seq,race.s,race.x,race.v,race.angle,race.finish||0,+(!!held.brake||race.hand),+race.lights,+race.fogs]})
+ send({k:'pose',time:race.time,forward:race.v*Math.cos(race.angle+race.slip)/scale,sideways:race.dx,boost:!!race.boosting,p:[++room.seq,race.s,race.x,race.v,race.angle,race.finish||0,+(!!held.brake||race.hand),+race.lights,+race.fogs]})
 }
 function smoothRemote(dt){
  const o=race.bots[0];
