@@ -32,10 +32,11 @@ function disconnected(q,msg='Соперник вышел'){
  }
 }
 function connectDuel(code,host,pilot){
- const q=room={host,code,pilot,session:token(),ready:false,seen:Date.now(),offset:0,rtt:Infinity,seq:0,lastSeq:-1};
+ const q=room={host,code,pilot,session:token(),ready:false,seen:Date.now(),offset:0,rtt:Infinity,seq:0,lastSeq:-1,localAt:Date.now()+6500};
  const active=()=>room===q;
  const fail=msg=>{
    if(!active()||q.channel)return;
+   if(!host&&q.bus){q.localAt=0;q.bus.postMessage({from:q.session,open:true})}
    setStatus(msg);if($('retry'))$('retry').hidden=false
  };
  const unlock=msg=>{
@@ -98,7 +99,7 @@ function connectDuel(code,host,pilot){
  }
  q.timer=setInterval(()=>{
    if(!active())return;
-   if(!q.channel){if(!host)q.bus?.postMessage({from:q.session,open:true});return}
+   if(!q.channel){if(!host&&Date.now()>=q.localAt)q.bus?.postMessage({from:q.session,open:true});return}
    if(Date.now()-q.seen>20000){disconnected(q,'Соединение потеряно');return}
    ping();if(!q.remote)send({k:'hello',pilot:q.pilot})
  },1600);
@@ -108,13 +109,14 @@ function connectDuel(code,host,pilot){
      if(!active()||!d||d.from===q.session||d.to&&d.to!==q.session)return;
      const local={local:true,send:m=>q.bus.postMessage({from:q.session,to:d.from,m})};
      if(host&&d.open){
+       if(q.channel&&!q.channel.local&&q.connection?.peer==='volt-pilot-'+d.from)return;
        if(q.channel&&q.localId!==d.from){local.send({k:'busy'});return}
        q.localId=d.from;q.bus.postMessage({from:q.session,to:d.from,accept:true});attach(local)
      }else if(!host&&d.accept&&!q.channel){q.localId=d.from;attach(local)}
      else if(q.channel?.local&&q.localId===d.from&&d.m)receive(d.m);
      else if(d.m?.k==='busy'&&!q.channel)receive(d.m)
    };
-   if(!host)q.bus.postMessage({from:q.session,open:true})
+   // Allow a local tab to join if signalling or WebRTC is unavailable.
  }
  function bind(con){
    con.on('open',()=>{
@@ -137,7 +139,7 @@ function connectDuel(code,host,pilot){
      peer.on('open',()=>{
        if(!active()||q.channel)return;
        clearTimeout(q.deadline);
-       if(host)unlock('Лобби открыто. Отправьте ссылку другу.');
+       if(host){$('retry').hidden=true;unlock('Лобби открыто. Отправьте ссылку другу.')}
        else{
          setStatus('Соединяемся с организатором…');
          q.deadline=setTimeout(()=>fail('Нет ответа. Проверьте, что лобби открыто. Если сеть блокирует WebRTC, смените сеть.'),22000);
@@ -152,7 +154,7 @@ function connectDuel(code,host,pilot){
      })
    }catch{fail('Соединение WebRTC недоступно в этом браузере.')}
  }
- if(host){$('inviteBox').hidden=false;dial()}else q.dial=setTimeout(dial,650)
+ if(host)$('inviteBox').hidden=false;dial()
 }
 function duelScreen(code=invitation()){
  if(state!=='menu')return;
@@ -188,7 +190,7 @@ function showPair(){
    const el=document.createElement('div');el.className='rank';el.textContent=p.name+(me?' · вы':'');
    let v=document.createElement('b');v.textContent=cars[p.id][0];el.append(v);$('pair').append(el)
  }
- setStatus(circuits[q.pilot.track].name+' · '+lapLabel(q.pilot.laps)+' · '+(q.host?(q.ready?'Соперник готов':'Ждём готовности друга'):(q.ready?'Ждём старта':'Соединение установлено')));
+ setStatus(circuits[q.pilot.track].name+' · '+lapLabel(q.pilot.laps)+' · '+(q.channel.local?'Локально':'WebRTC')+' · '+(q.host?(q.ready?'Соперник готов':'Ждём готовности друга'):(q.ready?'Ждём старта':'Соединение установлено')));
  b.hidden=false;b.disabled=q.host?!q.ready:q.ready;
  b.textContent=q.host?'Общий старт':q.ready?'Готов ✓':'Готов к старту';
  b.onclick=()=>{

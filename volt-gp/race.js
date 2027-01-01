@@ -140,7 +140,7 @@ class Race {
    }else if(Math.abs(this.x)<10.3)this.stuck=false;
    this.s=Math.max(0,this.s+this.v*dt*Math.cos(heading)/(1-clamp(k*this.x,-.32,.32)));
    if(!this.online)this.ai(dt,this.time);
-   this.place=1+this.bots.filter(o=>!o.dnf&&(o.finish||o.s>this.s)).length;
+   this.place=1+this.bots.filter(o=>!o.dnf&&(o.finish||o.s>this.s||(o.remote&&!this.host&&o.s===this.s))).length;
    if(this.s>=this.lap*tr.L){
      this.lastLap=this.time-this.lapStart;this.best=Math.min(this.best,this.lastLap);this.lapStart=this.time;
      if(this.lap===this.laps){
