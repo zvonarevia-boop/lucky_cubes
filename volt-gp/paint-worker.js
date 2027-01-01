@@ -2,7 +2,7 @@
 // Dedicated renderer for machines that cannot create a WebGL context.
 self.portEdition=typeof location!=='undefined'&&location.search?.includes('edition=1');
 self.document={createElement:()=>new OffscreenCanvas(1,1)};
-importScripts('three.min.js','race.js?v=17','art.js?v=17','car.js?v=17','world.js?v=17','fallback.js?v=17');
+importScripts('three.min.js','race.js?v=17','art.js?v=17','car.js?v=18','world.js?v=18','fallback.js?v=18');
 self.onmessage=({data})=>{
  const {id,angle,width,key}=data;
  if(data.motor){

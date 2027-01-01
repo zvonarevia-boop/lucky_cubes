@@ -68,8 +68,8 @@ const glowColors=['#00e6ff','#ff2566','#9b55ff','#8dff27','#ff9d16'];
 const trimLight=p=>glowColors[p.hue]||glowColors[0];
 const visualKey=(id,p={})=>[id,p.paint,p.trim,p.letter,p.imageId,p.rims,p.led,p.hue,p.halos,p.tips,p.wing,p.finish,p.splitter,p.skirts,p.diffuser,p.tailbar,p.whitewall,p.tyres].join('|');
 // One metre per world unit. All rigid parts sharing a finish are batched.
-function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
-  const precision=!lod&&density>=8;
+function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={},circuit=false){
+  const precision=!circuit&&!lod&&density>=8;
   const personal=!!(tune.image||tune.letter);
   const T=THREE, car=new T.Group(), wheels=[], tau=Math.PI*2;
   const kind=cars[id]?.[8]||'',word=cars[id]?.[9]||'VOLT',retro=kind==='classic',hyper=kind==='hyper',old=kind==='lotus';
@@ -79,6 +79,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1,density=4,tune={}){
     if(lod)return mat(color,.28,.22);
     const m=new T.MeshPhysicalMaterial({color,metalness:kind==='silver'?.68:.33,
       roughness:factor,clearcoat:retro?.71:.95,clearcoatRoughness:.113,envMapIntensity:1.08});
+    if(circuit)return m;
     m.userData.coated=true;
     m.sheen=.028;m.sheenColor.set(0xe4efff);m.sheenRoughness=.36;
     m.clearcoatRoughness=.079;

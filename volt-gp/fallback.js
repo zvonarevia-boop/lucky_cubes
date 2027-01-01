@@ -8,15 +8,15 @@ function paintLayer(c,img,t,x,y,w,h){
  const overlay=filmLayers.get(img);if(!overlay)return;
  c.save();c.globalAlpha*=.5+.5*Math.sin(t*.83);c.drawImage(overlay,x,y,w,h);c.restore()
 }
-function carSprite(id,angle,front,width,parts={},ports=null){
+function carSprite(id,angle,front,width,parts={},ports=null,contact=null){
  const car=makeCar(...tuned(id,parts).slice(1,4),id%3,width<300,id,width>=1900&&globalThis.navigator?.deviceMemory>=8?8:4,parts);
  const camera=new T.PerspectiveCamera(front?27:38,1,.05,30);
  const radius=front?8:6.25;
  camera.position.set(Math.sin(angle)*radius,front?2.02:2.3,Math.cos(angle)*radius);
  camera.lookAt(0,.52,0);
- return rasterModel(car,camera,width,ports)
+ return rasterModel(car,camera,width,ports,contact)
 }
-function rasterModel(car,camera,width,ports=null){
+function rasterModel(car,camera,width,ports=null,contact=null){
  camera.updateMatrixWorld();car.updateMatrixWorld();
  let flip=false;
  const pts=[],light=new T.Vector3(-.2,.9,.42).normalize(),eye=camera.position.clone().normalize(),half=eye.clone().add(light).normalize();
@@ -60,6 +60,29 @@ function rasterModel(car,camera,width,ports=null){
    const pv=new T.Vector3(...pt).project(camera);
    ports.push([((pv.x-u)*scale+1)/width,((-pv.y-v)*scale+1)/h])
  }
+ if(contact){
+   // Keep the road contact of each tyre in the same crop as the sprite.
+   const w=384,shadow=canvas(w,w),px=w/1.44;
+   shadow.translate(w*.5,w*.5);shadow.scale(px,px);
+   const tyres=car.userData.wheels.map(({position:p})=>{
+     const q=new T.Vector3(p.x,0,p.z).project(camera);
+     return [((q.x-u)*scale+1)/width-.5,((-q.y-v)*scale+1-h)/width]
+   });
+   const front=tyres[0][1],rear=tyres[2][1];
+   const shade=(a,b,rx,ry,color)=>{
+     shadow.save();shadow.translate(a,b);shadow.scale(rx,ry);
+     glow(shadow,0,0,1,color);shadow.restore()
+   };
+   for(let j=0;j<=4;j++){
+     shade(0,mix(front,rear,j/4),.39+j*.048,.16,'#02050ad9')
+   }
+   for(const [a,b] of tyres){
+     const k=Math.abs(a)/Math.abs(tyres[2][0]);
+     shade(a,b,.205*k,.083*k,'#010308eb');
+     shade(a,b,.146*k,.04*k,'#010207ff')
+   }
+   contact.image=shadow.canvas;contact.rear=rear
+ }
  const z=new Float32Array(width*h).fill(10),data=im.data;
  const alt=flip?c.createImageData(width,h):null;
  const pixels=new Map();
@@ -96,6 +119,18 @@ function rasterModel(car,camera,width,ports=null){
  }
  c.putImageData(im,0,0);free(car);
  for(const map of pixels.keys())map.width=map.height=1;
+ return c.canvas
+}
+// Cache a broken reflection below the rear axle for wet circuits on Canvas.
+function roadReflection(img){
+ const w=384,h=Math.ceil(w*img.height/img.width),c=canvas(w,h),rand=randomSource(359);
+ c.scale(1,-1);
+ for(let row=0;row<h;row+=2){
+   c.globalAlpha=(.46+rand()*.45)*Math.max(0,1-row/(w*.48));
+   const offset=(rand()-.5)*(2+row*.16);
+   const k=img.height/h;
+   c.drawImage(img,0,(h-row-2)*k,img.width,2*k,offset,-row-2,w,2)
+ }
  return c.canvas
 }
 // The fallback also uses the exact projected outlets of each rasterized model.
@@ -148,7 +183,7 @@ class LiteView {
  constructor(el){this.el=el;this.c=el.getContext('2d',{alpha:false,desynchronized:true});this.scenery=new Map();this.quality=1;this.sprites={};this.road=asphalt();this.catalog=new Map();
    const mip=canvas(1024,1024);mip.drawImage(this.road,0,0,1024,1024);this.mip=mip.canvas;
    if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined')try{
-     const worker=this.worker=new Worker('paint-worker.js?v=17'+(globalThis.portEdition?'&edition=1':''));
+     const worker=this.worker=new Worker('paint-worker.js?v=18'+(globalThis.portEdition?'&edition=1':''));
      worker.onerror=()=>{worker.terminate();this.busy=this.worker=null;if(this.preview)this.menu(this.preview.angle,true)};
      worker.onmessage=({data:{key,bitmap,layer}})=>{
        if(layer)filmLayers.set(bitmap,layer);
@@ -222,13 +257,13 @@ class LiteView {
  }
  grid(r){
    this.preview=null;this.paintKey='';this.paddock=null;this.backKey='';this.quality=1;this.size(true);this.lastS=null;
-   this.spriteLooks??={};this.outlets??={};
+   this.spriteLooks??={};this.outlets??={};this.contacts??={};
    for(const car of [r,...r.bots]){
      const hero=car===r,parts=hero?this.parts:car.style||{};
      const id=hero?'hero':car.id,look=visualKey(car.id,parts);
      if(this.spriteLooks[id]!==look){
        this.sprites[id]?.close?.();this.spriteLooks[id]=look;
-       this.sprites[id]=carSprite(car.id,0,false,hero?1400:288,parts,this.outlets[id]=[]);
+       this.sprites[id]=carSprite(car.id,0,false,hero?1400:288,parts,this.outlets[id]=[],this.contacts[id]={});
        this.upload(this.sprites,id)
      }
    }
@@ -292,10 +327,15 @@ class LiteView {
  }
  // Same world coordinates as WebGL. Only visible rows and local precipitation
  // are projected on devices without a GPU context.
- drawRival(c,o,p){
+ drawRival(c,o,p,circuit=false){
    const b=p[2]*2.33,slip=o.remote?0:(o.drift||0);
    c.save();c.translate(p[0],p[1]);
-   c.fillStyle='#111827a0';c.beginPath();c.ellipse(0,b*.03,b*.55,b*.11,0,0,tau);c.fill();
+   if(circuit){
+     const d=1.44*b,dy=d*.64*this.sprites[o.id].width/this.sprites[o.id].height;
+     c.drawImage(this.contacts[o.id].image,-d*.5,b*.08-dy*.5,d,dy)
+   }else{
+     c.fillStyle='#111827a0';c.beginPath();c.ellipse(0,b*.03,b*.55,b*.11,0,0,tau);c.fill()
+   }
    c.transform(1,0,-slip*.78,1,0,0);
    liteGlow(c,0,b*.043,b,o.style);
    c.drawImage(this.sprites[o.id],-b*.5,-b*.56,b,b*.64);
@@ -350,10 +390,10 @@ class LiteView {
        return [size,.74+.55*rand(),rand()*size,rand()*size,rand()*17]
      })
    }
-   c.strokeStyle=snow?'#ffffffc5':'#deefff79';c.fillStyle='#e2edffae';
+   c.strokeStyle=snow?'#ffffffc5':'#deefff95';c.fillStyle='#e2edffae';
    const lines=[[],[],[]];
 
-    const stride=this.quality<.53?3:this.quality<.85?2:1;
+    const stride=snow?(this.quality<.53?3:this.quality<.85?2:1):(this.quality<.68?2:1);
     for(let i=0;i<2300;i+=stride){
       if(amount!==1&&amount!==-1&&i%13>=13*Math.abs(amount))continue;
       const [size,rate,X,Z,Y]=this.rainSeeds[i],timer=rate*t;
@@ -528,14 +568,14 @@ class LiteView {
      if(i%100===20)c.drawImage(this.ad,x-12*t,y-8*t,24*t,3*t);
      for(const o of bots)if(o.d>=5&&o.d>=s-r.s+back&&o.d<s-r.s+back+3){
        if(o.d>farZ)continue;const p=project(r.s+o.d-back,o.x,0);if(!p)continue;
-       this.drawRival(c,o,p)
+       this.drawRival(c,o,p,true)
      }
    }
    // The front of a passing car stays in shot after its centre passes
    // the camera. Draw near rivals independently of the visible road rows.
    for(const o of bots)if(o.d<5){
      const p=project(o.s,o.x,0);if(!p)continue;
-     this.drawRival(c,o,p)
+     this.drawRival(c,o,p,true)
    }
    if(tr.fog>.008){
      if(tr.id===3||tr.id===4||tr.id===7)for(let j=0;j<14;j++){
@@ -554,7 +594,13 @@ class LiteView {
      liteMirrors(this,r,a);c.restore();return
    }
    const img=this.sprites.hero,b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
-   c.save();c.translate(w/2,h*.85);c.scale(1,.3);glow(c,0,0,b*.67,'#020409fb');c.restore();
+   const d=1.44*b,contact=this.contacts.hero;
+   if(tr.precip>0||r.hazard==='water'){
+     contact.reflection??=roadReflection(img);
+     c.save();c.globalAlpha=r.hazard==='water'?.59:.32;
+     c.drawImage(contact.reflection,(w-b)/2,h*.85+contact.rear*b*1.65,b,bh*.79);c.restore()
+   }
+   c.drawImage(contact.image,(w-d)/2,h*.85-d*.5,d,d);
    this.tagTop=.85-bh/h;liteGlow(c,w/2,h*.839,b,this.parts);
    c.drawImage(img,(w-b)/2,h*.85-bh,b,bh);
    paintLayer(c,img,now,(w-b)/2,h*.85-bh,b,bh);

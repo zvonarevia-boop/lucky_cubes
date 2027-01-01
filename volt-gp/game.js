@@ -628,7 +628,7 @@ function launch(r,waiting=false){
  race=r;race.serial=race.serial||token();savedAt=race.time;
  r.equip(partsFor(r.id));r.season14=true;
  $('boostKey').textContent=profile.keys.nitro==='ShiftLeft'?'Shift':keyName(profile.keys.nitro);
- view.load(r.tr.id,r.id,partsFor(r.id));view.grid(r);
+ view.load(r.tr.id,r.id,partsFor(r.id),!!r.free);view.grid(r);
  if(r.free)enterCoast(view,r);
  $('hud').classList.toggle('freeTour',!!r.free);$('tourHud').hidden=!r.free;
  $('mapKey').textContent=keyName(profile.keys.atlas);

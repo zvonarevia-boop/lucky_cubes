@@ -327,8 +327,8 @@ function neonPool(car,parts){
  const pool=new T.Mesh(new T.PlaneGeometry(4.52,6.42),mat);
  pool.position.y=.054;pool.rotation.x=-Math.PI*.5;pool.layers.set(1);pool.renderOrder=3;car.add(pool)
 }
-function model(id,lod,density=4,parts={}){
- const cfg=tuned(id,parts),car=makeCar(...cfg.slice(1,4),id%3,lod,id,density,parts);
+function model(id,lod,density=4,parts={},circuit=false){
+ const cfg=tuned(id,parts),car=makeCar(...cfg.slice(1,4),id%3,lod,id,density,parts,circuit);
  car.traverse(o=>{if(o.isMesh){o.castShadow=!lod;o.receiveShadow=!lod}});
  const c=canvas(128,256);c.fillStyle='#000';c.shadowColor='#000';c.shadowBlur=14;
  for(let i=0;i<3;i++){c.fillRect(37,34,54,190);for(const y of [41,177])c.fillRect(20,y,88,31)}
@@ -336,8 +336,19 @@ function model(id,lod,density=4,parts={}){
    c.clearRect(0,0,128,256);c.shadowBlur=0;
    c.save();c.translate(64,128);c.scale(1,2.21);glow(c,0,0,60,'#000000ed');c.restore()
  }
- const sh=new T.Mesh(new T.PlaneGeometry(3.13,6.12),new T.MeshBasicMaterial({map:texture(c.canvas),transparent:true,opacity:.8,depthWrite:false}));
+ if(circuit){
+   // Bake the contact patches at the actual axle spacing of this chassis.
+   c.clearRect(0,0,128,256);c.shadowBlur=0;
+   c.translate(64,128);c.scale(128/3.13,256/6.12);
+   c.save();c.scale(id===8?.84:1.04,2.52);glow(c,0,0,1.12,'#000000ff');glow(c,0,0,.91,'#000000ff');c.restore();
+   for(const {position:{x,z}} of car.userData.wheels){
+     c.save();c.translate(x,z);c.scale(id===8?.32:.44,.56);
+     glow(c,0,0,1.22,'#000000ff');glow(c,0,0,.72,'#000000ff');c.restore()
+   }
+ }
+ const sh=new T.Mesh(new T.PlaneGeometry(3.13,6.12),new T.MeshBasicMaterial({map:texture(c.canvas),transparent:true,opacity:circuit?.93:.8,depthWrite:false}));
  sh.rotation.x=-Math.PI*.5;sh.position.y=.044;sh.layers.set(1);car.add(sh);
+ if(circuit){sh.renderOrder=2;car.userData.contact=sh}
    if(parts.led)neonPool(car,parts);
    if(!lod)exhaustTrail(car);
  return car
@@ -356,7 +367,9 @@ class View {
    renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
    this.root.environment=environment();
    const sun=this.sun=new T.DirectionalLight('#fff0d6',2.45);
-   sun.castShadow=true;const dim=this.detail===2&&!small&&maximum>=4096?4096:this.detail?2048:1024;sun.shadow.mapSize.set(dim,dim);
+   this.probeSide=0;
+   this.coastShadow=this.detail===2&&!small&&maximum>=4096?4096:this.detail?2048:1024;
+   sun.castShadow=true;sun.shadow.mapSize.setScalar(Math.min(2048,this.coastShadow));
    Object.assign(sun.shadow.camera,{left:-5,right:5,bottom:-5,top:5,near:1,far:65});
    sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.012;sun.shadow.bias=-.00015;
    this.hemi=new T.HemisphereLight('#d9eeff','#c6b9b1',1.25);
@@ -367,7 +380,14 @@ class View {
    this.mirror=new T.WebGLRenderTarget(768,432);
    this.rivals=[];this.angle=0;this.quality=1;this.spare=null;
  }
- load(i,id,parts={}){
+ load(i,id,parts={},freeDrive=false){
+   // The two scenes share a renderer, but not the car finish or shadow map.
+   const dim=freeDrive?this.coastShadow:Math.min(2048,this.coastShadow);
+   const shadow=this.sun.shadow;
+   if(shadow.mapSize.x!==dim){
+     shadow.map?.dispose();shadow.map=null;shadow.mapSize.setScalar(dim);
+     this.sunTick=null;this.renderer.shadowMap.needsUpdate=true
+   }
    this.hasFilm=finishes.indexOf(parts.finish)>0;
    if(this.index!==i){
      this.refreshed=-Infinity;this.probeAt=null;
@@ -385,14 +405,14 @@ class View {
      this.sky.renderOrder=-2;group.add(this.sky);
      buildWorld(group,tr,i)
    }
-   const look=visualKey(id,parts);
+   const look=(freeDrive?'coast:':'circuit:')+visualKey(id,parts);
    if(look!==this.look){
      const reuse=this.spare?.look===look;
      if(this.spare&&!reuse)free(this.spare.car);
      if(this.paintScale===8&&this.hero){free(this.hero);this.hero=null}
-     const car=reuse?this.spare.car:model(id,false,this.paintScale,parts);
+     const car=reuse?this.spare.car:model(id,false,this.paintScale,parts,!freeDrive);
      if(this.hero){this.hero.removeFromParent();this.spare={look:this.look,car:this.hero}}
-     if(this.detail&&this.renderer.setRenderTarget)car.traverse(obj=>{
+     if(freeDrive&&this.detail&&this.renderer.setRenderTarget)car.traverse(obj=>{
        const m=obj.material;
        if(m?.userData.coated)polishCar(m,this)
      });
@@ -407,11 +427,22 @@ class View {
  }
  grid(r){
    for(let o of this.rivals)free(o);
-   this.rivals=r.bots.map(b=>{let m=b.remote&&this.detail?model(b.id,false,this.detail===2?4:2,b.style):model(b.id,true,1,b.style);if(!m.userData.puff)exhaustTrail(m);this.root.add(m);return m});
+   this.rivals=r.bots.map(b=>{let m=r.free&&b.remote&&this.detail?model(b.id,false,this.detail===2?4:2,b.style):model(b.id,true,1,b.style,!r.free);if(!m.userData.puff)exhaustTrail(m);this.root.add(m);return m});
    this.driving=true;this.refreshed=-Infinity;this.quality=1;this.key.intensity=.74;this.size(true);
  }
  pose(car,s,x,yaw=0){
-   const a=this.tr.at(s,x);car.position.set(a.x,.006,a.z);car.rotation.y=a.yaw+yaw;return a
+   const a=this.tr.at(s,x);car.position.set(a.x,0,a.z);car.rotation.y=a.yaw+yaw;return a
+ }
+ bank(car,roll){
+   car.rotation.z=roll;
+   // Let the sprung body roll while both axles and their shadow stay level.
+   const contact=car.userData.contact;
+   if(!contact)return;
+   contact.rotation.set(-Math.PI/2,0,-roll,'ZXY');
+   for(const {position:p} of car.userData.wheels){
+     const radius=p.z>0?.364:.356;
+     p.y=(radius-p.x*Math.sin(roll))/Math.cos(roll)
+   }
  }
  render(){
    filmClock.value=this.world.userData.time.value;
@@ -446,14 +477,14 @@ class View {
    const shadow=this.renderer.shadowMap;
    shadow.autoUpdate=time===0||!this.sunTick||this.driving&&(time<this.sunTick||time-this.sunTick>=(this.quality<.8?.042:.017));
    if(shadow.autoUpdate)this.sunTick=time;
-   studioReflections(this,time);this.renderer.render(this.root,c);shadow.autoUpdate=true
+   this.renderer.render(this.root,c);shadow.autoUpdate=true
  }
  menu(angle=0){
    this.driving=false;this.cam.near=.075;this.quality=1;this.angle=angle;this.rivals.forEach(m=>m.visible=false);
    this.key.intensity=1.48;this.root.fog.density=this.tr.fog;
    this.world.userData.projectors.lightPower.value.set(0,0);
    this.world.userData.advance(0,null,null);
-   this.hero.userData.lamp.emissiveIntensity=this.hero.userData.fogLamp.emissiveIntensity=0;this.hero.rotation.z=0;for(let wheel of this.hero.userData.wheels)wheel.rotation.set(0,0,0);
+   this.hero.userData.lamp.emissiveIntensity=this.hero.userData.fogLamp.emissiveIntensity=0;this.bank(this.hero,0);for(let wheel of this.hero.userData.wheels)wheel.rotation.set(0,0,0);
    this.size();
    const c=this.cam,a=c.aspect,portrait=a<1,ang=.94+angle;
    const o=this.pose(this.hero,-105,0);
@@ -477,7 +508,7 @@ class View {
    u.lightDir.value.set(Math.sin(r.head),-Math.cos(r.head));
    u.lightPower.value.set(r.lights?1:0,r.fogs?1:0);
    car.userData.lamp.emissiveIntensity=r.lights?4:0;car.userData.fogLamp.emissiveIntensity=r.fogs?4:0;
-   car.rotation.z=-r.steer*.012;car.userData.puff(r.time,r);
+   this.bank(car,-r.steer*.012);car.userData.puff(r.time,r);
    car.userData.brake.emissiveIntensity=(brake||r.hand)?5:.45;
    for(let w of car.userData.wheels){
      w.rotation.order='YXZ';w.rotation.x=-r.s/.36;
@@ -492,7 +523,7 @@ class View {
      this.pose(m,b.s,b.x,b.remote?-b.angle:-(b.bodyTurn||0)*.012-(b.drift||0));
      m.userData.puff?.(r.time,b);m.userData.brake.emissiveIntensity=b.brake?5:.45;
      m.userData.lamp.emissiveIntensity=b.lights?4:0;m.userData.fogLamp.emissiveIntensity=b.fogs?4:0;
-     m.rotation.z=b.remote?0:(b.drift||0)*.1;
+     this.bank(m,b.remote?0:(b.drift||0)*.1);
      for(let w of m.userData.wheels){
        w.rotation.order='YXZ';w.rotation.x=-b.s/.36;
        if(w.position.z<0&&!b.remote)w.rotation.y=(b.drift||0)*.79-(b.steering||0)*.012
