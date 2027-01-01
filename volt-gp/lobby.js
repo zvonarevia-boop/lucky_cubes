@@ -92,7 +92,7 @@ function connectDuel(code,host,pilot){
    const o=race.bots[0];
    if(o.finish)return;
    if(Number.isFinite(m.hitAt)&&m.hitAt>0&&m.hitAt<=race.time+.5&&m.hitAt>(o.hitAt||0))o.hitAt=m.hitAt;
-   Object.assign(o,{toS:clamp(s,0,race.end),toX:clamp(x,-10.6,10.6),v:clamp(v,0,110),angle:clamp(a,-Math.PI,Math.PI),brake:!!brake,lights:!!lights,fogs:!!fogs,stamp:Date.now()});
+   Object.assign(o,{toS:clamp(s,0,race.end),toX:clamp(x,-10.6,10.6),v:clamp(v,0,110),toAngle:clamp(a,-Math.PI,Math.PI),brake:!!brake,lights:!!lights,fogs:!!fogs,stamp:Date.now()});
    if(finish>0&&s>=race.end-.1){
      o.finish=finish;o.s=race.end;o.v=0;
      if(state==='finish')updateResults()
@@ -222,5 +222,8 @@ function smoothRemote(dt){
  if(o.finish||o.dnf||!o.stamp)return;
  const t=1-Math.exp(-dt*17);
  o.s=mix(o.s,Math.min(race.end-.01,o.toS+clamp((Date.now()-o.stamp)/1000+.035,0,.15)*o.v),t);
- o.x=mix(o.x,o.toX,t)
+ const lastX=o.x;
+ o.x=mix(o.x,o.toX,t);
+ o.angle=signed(o.angle+signed((o.toAngle??o.angle)-o.angle)*t);
+ if(dt>0)o.dx=mix(o.dx,clamp((o.x-lastX)/dt,-24,24),t)
 }

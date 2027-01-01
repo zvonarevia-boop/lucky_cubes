@@ -2,7 +2,7 @@
 // WebGL-free renderer. Rasterize the same car meshes to reusable sprites with
 // a depth buffer and interpolated vertex lighting, then project the circuit.
 function carSprite(id,angle,front,width){
- const car=makeCar(...cars[id].slice(1,4),id%3,width<300,id);
+ const car=makeCar(...cars[id].slice(1,4),id%3,width<300,id,width>=1900&&globalThis.navigator?.deviceMemory>=8?8:4);
  const camera=new T.PerspectiveCamera(front?27:38,1,.05,30);
  const radius=front?8:6.25;
  camera.position.set(Math.sin(angle)*radius,front?2.02:2.3,Math.cos(angle)*radius);
@@ -13,14 +13,26 @@ function carSprite(id,angle,front,width){
    if(!o.isMesh)return;
    const {position,normal,uv}=o.geometry.attributes,m=o.material,arr=[],base=m.color.clone().convertLinearToSRGB();
    for(let j=0;j<position.count;j++){
-     let p=new T.Vector3().fromBufferAttribute(position,j).applyMatrix4(o.matrixWorld).project(camera);
-     let n=new T.Vector3().fromBufferAttribute(normal,j).transformDirection(o.matrixWorld);
-     const gloss=Math.pow(Math.max(0,n.dot(half)),24/m.roughness)*.76;
-     const rim=Math.max(0,.94-Math.abs(n.dot(eye)))**4*(1-m.roughness);
-     const dim=.52+.44*Math.max(n.dot(light),0)+n.y*.23;
-     const bright=gloss+rim*.36+(n.y>.65?.068:0);
-     u=Math.min(p.x,u);v=Math.min(-p.y,v);x=Math.max(p.x,x);y=Math.max(-p.y,y);
-     arr.push([p.x,-p.y,p.z,...[base.r,base.g,base.b].map(b=>(b*dim+bright)*255),uv?.getX(j),uv?.getY(j)])
+     const p=new T.Vector3().fromBufferAttribute(position,j).applyMatrix4(o.matrixWorld);
+     const n=new T.Vector3().fromBufferAttribute(normal,j).transformDirection(o.matrixWorld);
+     const dx=camera.position.x-p.x,dy=camera.position.y-p.y,dz=camera.position.z-p.z;
+     const inv=1/Math.sqrt(dx*dx+dy*dy+dz*dz);
+     const facing=Math.abs(n.x*dx+n.y*dy+n.z*dz)*inv;
+     const gloss=Math.pow(Math.max(0,n.dot(half)),18/m.roughness)*.81;
+     const rim=(1-facing)**4*(1-m.roughness);
+     // Bake the reflection of the sky, pit roof, strip lights and dark
+     // tarmac into the cached sprite when hardware shading is unavailable.
+     const reflect=2*facing*n.y-dy*inv,polish=m.clearcoat||m.metalness;
+     const soft=.5+.5*clamp(reflect*2.7,-1,1);
+     const roof=clamp(1-Math.abs(reflect-.54-.027*p.z)/.158,0,1);
+     const band=clamp(1-Math.abs(reflect-.116)/.062,0,1);
+     const line=clamp(1-Math.abs(reflect+.31)/.054,0,1);
+     const env=polish*(.085*soft+roof*roof*.335+band*.222+line*.11);
+     const ao=clamp(.65+.9*p.y,.61,1);
+     const dim=(.41+.515*Math.max(n.dot(light),0)+n.y*.23+.107*soft)*ao;
+     const bright=(gloss+rim*.36+env+(n.y>.65?.053:0))*ao;
+     p.project(camera);u=Math.min(p.x,u);v=Math.min(-p.y,v);x=Math.max(p.x,x);y=Math.max(-p.y,y);
+     arr.push([p.x,-p.y,p.z,(base.r*dim+bright*.949)*255,(base.g*dim+bright)*255,(base.b*dim+bright*1.065)*255,uv?.getX(j),uv?.getY(j)])
    }
    pts.push({arr,idx:o.geometry.index.array,map:m.map?.image})
  });
@@ -28,7 +40,9 @@ function carSprite(id,angle,front,width){
  const z=new Float32Array(width*h).fill(10),data=im.data;
  const pixels=new Map();
  for(const {arr,idx,map} of pts){
-   if(map&&!pixels.has(map))pixels.set(map,map.getContext('2d').getImageData(0,0,map.width,map.height).data);
+   if(map&&!pixels.has(map)){
+     pixels.set(map,map.getContext('2d').getImageData(0,0,map.width,map.height).data)
+   }
    const tex=pixels.get(map);
    for(const a of arr){a[0]=(a[0]-u)*scale+1;a[1]=(a[1]-v)*scale+1}
    for(let j=0;j<idx.length;j+=3){
@@ -48,13 +62,15 @@ function carSprite(id,angle,front,width){
      }
    }
  }
- c.putImageData(im,0,0);free(car);return c.canvas
+ c.putImageData(im,0,0);free(car);
+ for(const map of pixels.keys())map.width=map.height=1;
+ return c.canvas
 }
 class LiteView {
  constructor(el){this.el=el;this.c=el.getContext('2d',{alpha:false,desynchronized:true});this.scenery=new Map();this.quality=1;this.sprites={};this.road=asphalt();this.catalog=new Map();
    const mip=canvas(1024,1024);mip.drawImage(this.road,0,0,1024,1024);this.mip=mip.canvas;
    if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined')try{
-     const worker=this.worker=new Worker('paint-worker.js?v=9');
+     const worker=this.worker=new Worker('paint-worker.js?v=10');
      worker.onerror=()=>{worker.terminate();this.busy=this.worker=null;if(this.preview)this.menu(this.preview.angle,true)};
      worker.onmessage=({data:{key,bitmap}})=>{
        this.busy=null;

@@ -1,14 +1,7 @@
 'use strict';
 // Driver eye height, steering wheel style, accent, screen style, grip span,
 // wheel travel and seat trim are individual to each chassis.
-const cockpits=[
- [1.01,'wing','#ff3043',0,242,.62,'#98122a'],
- [1.03,'arc','#30e1ff',1,235,.69,'#1056cf'],
- [1.02,'square','#ffb225',2,247,.63,'#d58b23'],
- [.986,'wing','#4bf9b8',1,228,.72,'#157862'],
- [.956,'arc','#ff6bd4',2,226,.73,'#6126b1'],
- [.947,'square','#ff3455',0,224,.78,'#9babbf'],
- null,null,
+const cockpits=Array(8).concat([
  [1.122,'wood','#edd09b',3,249,.79,'#b11127'],
  [1.008,'classic','#edbf67',3,235,.72,'#1b2029'],
  [.974,'arc','#16ecfa',0,234,.62,'#0e626e'],
@@ -19,7 +12,7 @@ const cockpits=[
  [.954,'square','#ff4931',1,232,.7,'#af3020'],
  [.962,'wing','#ff982c',0,230,.72,'#f57812'],
  [1.027,'gt','#32beff',4,246,.66,'#145794']
-];
+]);
 function cabinMirrors(w,h,id){
  const old=id===8||id===9,gt=id===17,slim=w<h;
  const width=Math.round(Math.min(w*(slim?.276:.186),h*(old?.264:.326)));

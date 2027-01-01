@@ -2,26 +2,20 @@
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b)), mix=(a,b,t)=>a+(b-a)*t, tau=Math.PI*2;
 const wrap=(x,L)=>(x%L+L)%L;
 function randomSource(seed) {return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
-const cars=[
+// IDs 0–7 are retired. Keep the remaining IDs stable in saves and online packets.
+const cars={
  // name, colours, number, km/h, acceleration, grip, credits
- ['VOLT R1','#ef1023','#f8f6ee',7,306,12.4,1,1250],
- ['TIDAL S2','#1056ff','#37edff',24,312,12,1.08,1500],
- ['SOLAR GT','#ffae00','#15182f',16,324,13.3,1.09,1000],
- ['ION X','#0ab99c','#caff22',55,332,14.2,1.13,2200],
- ['NEBULA','#6125cc','#ff51be',89,346,15,1.17,3600],
- ['APEX 01','#ebf2ff','#ff3239',1,358,16,1.22,5400],
- ['BLAZE','#ff5400','#321a27',33],['SHADOW','#171c29','#edff00',98],
- ['Rosso 19','#d61f2a','#114936',19,218,8.6,.89,0,'classic','JCB'],
- ['Lotus 5','#13141c','#e3bf77',5,263,10,.955,600,'lotus','Special'],
- ['Spark E','#191e29','#02e0ef',2,283,11.1,1.015,1100,'spark','Qualcomm'],
- ['Gravity E','#084a7d','#79d9ff',3,294,11.6,1.06,1450,'gravity','ABB'],
- ['Envision','#092343','#6ff520',7,318,13.1,1.1,1950,'env','Envision'],
- ['Williams','#151f80','#f6f7ff',55,332,13.7,1.12,2700,'will','ATLASSIAN'],
- ['Silver 77','#bfccdb','#05e9dd',77,345,14.4,1.15,3600,'silver','PETRONAS'],
- ['Audi R','#20212a','#ff3017',20,354,15,1.18,4550,'audi','Audi Sport'],
- ['Papaya 4','#ff8117','#20232c',4,361,15.6,1.21,5650,'papaya','McLaren'],
- ['Bolide X','#1181cb','#101622',16,385,16.3,1.245,7200,'hyper','BOLIDE']
-];
+ 8:['Rosso 19','#d61f2a','#114936',19,218,8.6,.89,0,'classic','JCB'],
+ 9:['Lotus 5','#13141c','#e3bf77',5,263,10,.955,700,'lotus','Special'],
+ 10:['Spark E','#191e29','#02e0ef',2,283,11.1,1.015,1250,'spark','Qualcomm'],
+ 11:['Gravity E','#084a7d','#79d9ff',3,294,11.6,1.06,1650,'gravity','ABB'],
+ 12:['Envision','#092343','#6ff520',7,318,13.1,1.1,2250,'env','Envision'],
+ 13:['Williams','#151f80','#f6f7ff',55,332,13.7,1.12,3100,'will','ATLASSIAN'],
+ 14:['Silver 77','#bfccdb','#05e9dd',77,345,14.4,1.15,4150,'silver','PETRONAS'],
+ 15:['Audi R','#20212a','#ff3017',20,354,15,1.18,5250,'audi','Audi Sport'],
+ 16:['Papaya 4','#ff8117','#20232c',4,361,15.6,1.21,6500,'papaya','McLaren'],
+ 17:['Bolide X','#1181cb','#101622',16,385,16.3,1.245,8300,'hyper','BOLIDE']
+};
 const circuits=[
  {name:'Альпы',country:'Италия',flag:'it',sky:['#1767ae','#a7d7f0','#ffe9c9'],haze:'#c9dfef',sun:'#fff0cd',green:'#638042',points:[[0,0],[0,-142],[35,-242],[155,-270],[258,-217],[355,-218],[419,-180],[400,-108],[263,-54],[232,7],[291,89],[246,181],[86,197],[6,140],[0,76]]},
  {name:'Ривьера',country:'Франция',flag:'fr',sky:['#494590','#ed7882','#ffcf80'],haze:'#ffc2a3',sun:'#ffd099',green:'#8d8955',points:[[0,0],[0,-180],[30,-277],[109,-247],[167,-140],[216,-164],[295,-285],[376,-254],[427,-119],[406,-15],[337,30],[390,144],[338,218],[218,176],[164,84],[86,113],[10,115],[0,73]]},
@@ -38,7 +32,11 @@ const climates=[
  ['Густой туман',0,.66,.033,0,.88],['Пыльная мгла',1,.78,.012,0,.93],
  ['Ливень',0,.58,.016,1,.8],['Ночной дождь',1,.35,.011,.64,.86],['Снег и туман',0,.68,.025,-1,.74]
 ];
-const selectable=cars.map((_,i)=>i).filter(i=>i!==6&&i!==7);
+const selectable=Object.keys(cars).map(Number);
+function prizeFor(laps,place,field,manual){
+ const podium=(field-place)*100+(place===1?200:0);
+ return (450+podium)*laps/2+(manual?150:0)
+}
 const pilots=['Лео','Ника','Кай','Вега','Марк','Алиса','Рэй'];
 const signed=a=>Math.atan2(Math.sin(a),Math.cos(a));
 // A shared longitudinal section controls the visible shoreline and both tyres.
@@ -122,20 +120,86 @@ class Race {
  get end(){return this.laps*this.tr.L}
  reset(){
    this.x=0;this.slip=this.v=this.spin=this.dx=0;this.gear=1;this.stuck=false;
-   this.head=-this.tr.at(this.s).yaw;this.impact=.22
+   this.head=-this.tr.at(this.s).yaw;this.impact=.22;this.shove=0;this.wall=null;
+   for(const o of this.bots){o.contact=null;o.avoidUntil=0}
  }
- // No steering from the spline. Integrate heading in world space, then
- // project the velocity onto the tangent and normal of the road.
- // Require a fast approach and a hard longitudinal impact, never a pass,
- // a side brush or contact with a guard rail. Velocities are metres/second.
+ // Only high speed plus a strong normal impact causes a fire. Speeds are in m/s.
+ ignite(normal){
+   if(this.finished||this.v<170/3.6||normal<85/3.6||this.time-(this.hitAt??-10)<4.5)return false;
+   this.hitAt=this.time;this.impact=1;this.v*=.08;this.gear=1;this.spin=this.shove=0;
+   return true
+ }
  hardHit(o,diff,side){
    if(this.finished||o.finish||o.dnf||diff<2.9||diff>4.35||Math.abs(side)>1.65||
-      this.v<170/3.6||this.time-(this.hitAt??-10)<4.5||burning(o,this.time))return false;
+      burning(o,this.time))return false;
    const close=this.v*Math.cos(this.angle)-o.v*Math.cos(o.angle||0);
-   if(close<85/3.6)return false;
-   this.hitAt=this.time;this.impact=1;this.v*=.08;this.gear=1;this.spin=0;
+   if(!this.ignite(close))return false;
    if(!o.remote){o.hitAt=this.time;o.v*=.16}
    return true
+ }
+ // Retain a contact normal until the cars disengage. Use velocity impulses
+ // and damped separation, never teleport a body on each physics step.
+ contactWith(o,dt){
+   if(this.finished||o.finish||o.dnf||burning(this,this.time)||burning(o,this.time))return;
+   const gap=raceGap(o,this),side=this.x-o.x,L=Math.abs(gap),W=Math.abs(side);
+   let c=o.contact;
+   if(c&&(L>5.1||W>2.42||this.time>c.until)){o.contact=c=null}
+   if(L>=4.35||W>=1.95)return;
+   if(!c){
+     const front=L>3.64&&(W<1.65||4.35-L<1.95-W);
+     if(this.hardHit(o,gap,side))return;
+     const away=Math.sign(side)||(this.host?1:-1);
+     c=o.contact={front,dir:front?Math.sign(gap):away,away};
+     const force=front?Math.max(0,c.dir*(this.v-o.v)):Math.max(0,-away*(this.dx-o.dx));
+     this.impact=Math.max(this.impact,clamp(force*.009,0,.15));
+     if(!front)this.v*=1-clamp(force*.001,0,.024)
+   }
+   c.until=this.time+.28;
+   if(!o.remote){o.avoidUntil=this.time+.66;o.avoid=-c.away}
+   // Each network client resolves only its own car. Remote poses remain
+   // authoritative and are interpolated separately.
+   if(c.front){
+     const approach=c.dir*(this.v-o.v);
+     const target=clamp((4.36-L)*7,0,3.8);
+     const impulse=Math.max(0,approach+target)*(1-Math.exp(-dt*57));
+     const share=o.remote?(c.dir>0?.89:.11):.54;
+     this.v=clamp(this.v-c.dir*impulse*share,0,this.top);
+     if(!o.remote)o.v=clamp(o.v+c.dir*impulse*(1-share),0,cars[o.id][4]/3.6);
+   }else{
+     const approach=-c.dir*(this.dx-o.dx);
+     const kick=clamp(approach+(2.01-W)*12,0,28)*(1-Math.exp(-dt*52));
+     this.shove=clamp((this.shove||0)+c.dir*kick*.5,-12,12);
+     if(!o.remote)o.shove=clamp((o.shove||0)-c.dir*kick*.5,-12,12)
+   }
+ }
+ // Discard the incoming normal component once, retain tangential speed
+ // and ease the steering angle into a shallow rebound along the barrier.
+ barrier(dt,at){
+   const sign=Math.sign(this.x);
+   if(Math.abs(this.x)>10.55){
+     this.x=sign*10.55;
+     if(!this.wall||this.wall.sign!==sign){
+       const normal=Math.max(0,sign*this.dx),along=this.v*Math.cos(this.head+at.yaw+this.slip);
+       const severe=this.ignite(normal);
+       if(!severe){
+         this.impact=Math.max(this.impact,Math.min(.48,normal*.015));
+         this.v=Math.min(this.v,Math.hypot(along*.975,normal*.22))
+       }
+       this.wall={sign,at:this.time,angle:Math.atan2(-sign*Math.max(.45,normal*.19),Math.max(2,Math.abs(along)))};
+       this.shove=-sign*Math.min(3.2,normal*.17);
+       this.spin=this.slip=0
+     }
+     this.dx=0
+   }
+   if(this.wall){
+     const w=this.wall;
+     if(Math.abs(this.x)<10.22||w.sign!==sign){this.wall=null;this.stuck=false;return}
+     if(this.time-w.at<.21||Math.abs(this.x)>=10.54){
+       const into=signed(this.head+at.yaw-w.angle);
+       if(into*sign>0)this.head=signed(this.head-into*(1-Math.exp(-dt*21)))
+     }
+     this.stuck=this.v<1&&this.time-w.at>.6
+   }else this.stuck=false
  }
  tick(dt,gas,brake,steer,hand=false) {
    if(this.finished)return;
@@ -164,7 +228,7 @@ class Race {
    const drive=cfg[5]*(1-.65*(this.v/top)**1.55)*(this.gear===1?1:clamp(this.rpm*1.6,.18,1))*(draft?1.22:1);
    const cap=top*ratios[this.gear];
    const acceleration=hand?-21:brake?-28*clamp(grip,.48,1.12):gas?(this.shift>0?-.3:this.v<cap?drive:0):-3.8;
-   const drag=off?.62:mud?.84:water?.11+.31*flood:ice?.08:0;
+   const drag=off?.31:mud?.84:water?.11+.31*flood:ice?.08:0;
    this.v=clamp(this.v+dt*(acceleration-drag*this.v),0,cap);
    if(burning(this,this.time))this.v=Math.max(0,this.v-40*dt);
    this.steer+=(steer-this.steer)*Math.min(1,dt*(steer?11:16));
@@ -175,22 +239,19 @@ class Race {
    const skid=clamp(this.v/62,0,1)*(hand?.58:wet?.34:.068);
    this.slip+=(-skid*this.steer-this.slip)*Math.min(1,dt*(hand?4:6.5)*grip);
    const heading=this.head+at.yaw+this.slip;
-   this.dx=this.v*Math.sin(heading);
+   this.shove=(this.shove||0)*Math.exp(-dt*6.8);
+   this.dx=this.v*Math.sin(heading)+this.shove;
    this.x+=this.dx*dt;
-   if(Math.abs(this.x)>10.55){
-     this.x=Math.sign(this.x)*10.54;
-     if(!this.stuck){this.impact=1;this.v*=.16}
-     this.stuck=true;this.v=Math.max(0,this.v-30*dt);this.dx=0
-   }else if(Math.abs(this.x)<10.3)this.stuck=false;
+   this.barrier(dt,at);
    this.s=Math.max(0,this.s+this.v*dt*Math.cos(heading)/(1-clamp(k*this.x,-.32,.32)));
    if(!this.online)this.ai(dt,this.time);
-   else for(const o of this.bots)if(o.stamp)this.hardHit(o,raceGap(o,this),this.x-o.x);
+   else for(const o of this.bots)if(o.stamp)this.contactWith(o,dt);
    this.place=1+this.bots.filter(o=>!o.dnf&&(o.finish||o.s>this.s||(o.remote&&!this.host&&o.s===this.s))).length;
    if(this.s>=this.lap*tr.L){
      this.lastLap=this.time-this.lapStart;this.best=Math.min(this.best,this.lastLap);this.lapStart=this.time;
      if(this.lap===this.laps){
        this.finished=true;this.finish=this.time;this.s=this.end;
-       this.reward=450+100*(this.bots.length+1-this.place)+(this.place===1?200:0)+(this.manual?150:0)+180*(this.laps-2)
+       this.reward=prizeFor(this.laps,this.place,this.bots.length+1,this.manual)
      }else this.lap++
    }
  }
@@ -209,23 +270,21 @@ class Race {
        line=clamp(q.x+(q.x>o.x? -3.2:3.2),-6.1,6.1);
        if(gap<8&&Math.abs(q.x-o.x)<2.05)goal=Math.min(goal,q.v*.9);
      }
-     o.dx+=(clamp((line-o.x)*2.1,-5,5)-o.dx)*dt*6;
-     o.x=clamp(o.x+o.dx*dt,-6.2,6.2);
+     if(now<o.avoidUntil){
+       // Hold the escape lane while the steering unwinds, even after a pass.
+       const dir=o.avoid;
+       if(dir*(line-this.x)<2.7)line=clamp(this.x+dir*2.7,-6.1,6.1)
+     }
+     o.shove=(o.shove||0)*Math.exp(-dt*6.8);
+     o.steering=mix(o.steering??o.dx,clamp((line-o.x)*2.1,-5,5),1-Math.exp(-dt*6));
+     o.dx=o.steering+o.shove;
+     o.bodyTurn=mix(o.bodyTurn||0,o.dx,1-Math.exp(-dt*11));
+     o.x=clamp(o.x+o.dx*dt,-9.45,9.45);
      if(gripAt(tr,wrap(o.s,tr.L),o.x))goal*=.74;
      o.v+=clamp(goal-o.v,-23*dt,(Math.min(cars[o.id][5],this.cfg[5])-4*o.v/90)*o.skill*dt);
      o.s+=o.v*dt;
      if(o.s>=this.end){o.s=this.end;o.finish=now;continue}
-     const diff=wrap(o.s-this.s+tr.L/2,tr.L)-tr.L/2,side=this.x-o.x;
-     if(!this.finished&&Math.abs(diff)<4.35&&Math.abs(side)<1.95){
-       if(this.hardHit(o,diff,side)){this.s=Math.max(0,this.s-(4.36-diff));continue}
-       if(diff>=3.8&&this.v>o.v){
-         this.v=o.v*.94;this.s=Math.max(0,this.s-(4.36-diff));this.impact=.85;
-       }else if(diff<=-3.8&&o.v>this.v){o.v=this.v*.94;o.s-=4.36+diff}
-       else{
-         const sign=side>=0?1:-1;this.x=clamp(o.x+sign*1.96,-10.54,10.54);
-         o.x-=sign*.14;this.v*=.988;this.impact=.38;
-       }
-     }
+     this.contactWith(o,dt)
    }
  }
  standings(){

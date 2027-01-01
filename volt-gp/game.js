@@ -4,16 +4,37 @@ const coin='<i class="coin"></i>',price=n=>n.toLocaleString('ru-RU'),key='voltgp
 function fmt(s){let ms=Math.floor(s*1000);return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')}
 const defaults={gas:'KeyW',brake:'KeyS',left:'KeyA',right:'KeyD',hand:'Space',down:'KeyQ',up:'KeyE',lights:'KeyL',fogs:'KeyF',reset:'KeyR',cam:'KeyC',wiper:'KeyV',pause:'Escape'};
 const labels={gas:'Газ',brake:'Тормоз',left:'Налево',right:'Направо',hand:'Ручник',down:'Передача −',up:'Передача +',lights:'Фары',fogs:'Туманки',reset:'На трассу',cam:'Камера',wiper:'Дворники',pause:'Пауза'};
-const profile={track:0,car:8,credits:0,own:[8],records:[],manual:false,audio:true,high:false,laps:2,keys:{...defaults},nick:''};
+const limits=[0,24,30,40,45,60,75,90,100,120,144,165,240];
+const profile={fps:0,track:0,car:8,credits:0,own:[8],records:[],manual:false,audio:true,high:false,laps:2,keys:{...defaults},nick:''};
 const resumeKey='voltgp.solo.v3';
 let resumeData=null;
 try{
  const old=JSON.parse(localStorage.getItem(key));
  if(old){
    Object.assign(profile,old);
-   if(!old.grid3){profile.own=[8,...new Set(old.own||[])];profile.car=8}
+   // Removing the retired IDs from the saved list makes the refund one-shot.
+   // In the first release IDs 0 and 1 were free starter cars.
+   const owned=new Set(old.own||[]);
+   const tradeIn=[old.grid3?1250:0,old.grid3?1500:0,1000,2200,3600,5400];
+   for(const id of owned)if(Number.isInteger(id)&&id>=0&&id<tradeIn.length)profile.credits+=tradeIn[id];
+   profile.own=[8,...[...owned].filter(id=>id!==8&&selectable.includes(id))];
+   if(!profile.own.includes(profile.car))profile.car=8;
+   if(!limits.includes(profile.fps))profile.fps=0
  }
  resumeData=JSON.parse(localStorage.getItem(resumeKey));
+ if(resumeData&&circuits[resumeData.track]&&Array.isArray(resumeData.bots)){
+   const d=resumeData;
+   const retired=d.id<8||d.bots.some(b=>b.id<8);
+   if(Number.isInteger(d.id)&&d.id>=0&&d.id<8){
+     d.id=profile.car;d.top=cars[d.id][4]/3.6;
+     d.v=Math.min(d.v,d.top);d.gear=Math.max(d.gear,ratios.findIndex(n=>n*d.top>=d.v))
+   }
+   const used=new Set([d.id,...d.bots.map(b=>b.id).filter(i=>selectable.includes(i))]);
+   for(const bot of d.bots)if(!selectable.includes(bot.id)||bot.id===d.id){
+     bot.id=selectable.find(i=>!used.has(i));used.add(bot.id)
+   }
+   if(retired&&d.serial!==profile.lastPaid&&d.bots.length===7)localStorage.setItem(resumeKey,JSON.stringify(d))
+ }
  if(resumeData&&(!circuits[resumeData.track]||!profile.own.includes(resumeData.id)||!Array.isArray(resumeData.bots)||resumeData.bots.length!==7||resumeData.serial===profile.lastPaid))resumeData=null
 }catch{}
 profile.grid3=true;
@@ -133,7 +154,9 @@ let binding='';
 function setupKeys(){
  binding='';
  const items=Object.keys(defaults).map(k=>'<label>'+labels[k]+'<button class="bind" data-bind="'+k+'">'+keyName(profile.keys[k])+'</button></label>').join('');
- openDialog('keys','Настройки','<label class="quality">Разрешение графики<select id="quality"><option value="4k">4K · 3840 × 2160</option><option value="auto">Авто · до 4K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><p id="resolution"></p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Кнопка камеры переключает вид сзади, из кабины и сверху. В кабине доступны дворники. Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
+ openDialog('keys','Настройки','<label class="quality">Разрешение графики<select id="quality"><option value="4k">4K · 3840 × 2160</option><option value="auto">Авто · до 4K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><label class="quality">Лимит FPS<select id="fpsLimit">'+limits.map(n=>'<option value="'+n+'">'+(n?n+' FPS':'Без ограничения')+'</option>').join('')+'</select></label><p id="resolution"></p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Кнопка камеры переключает вид сзади, из кабины и сверху. В кабине доступны дворники. Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
+ const fps=$('fpsLimit');fps.value=String(profile.fps);
+ fps.onchange=()=>{profile.fps=Number(fps.value);nextFrame=0;save()};
  const menu=$('quality');menu.value=profile.renderMode||'4k';
  const readout=()=>{$('resolution').textContent='Кадр '+view.el.width+' × '+view.el.height+' · '+(menu.value==='auto'||menu.value==='4k'&&!profile.fixedGraphics?'В гонке детализация трассы подстраивается под частоту кадров.':'Фиксированное качество с учётом пропорций экрана.')};
  menu.onchange=()=>{profile.fixedGraphics=true;profile.renderMode=menu.value;save();view.quality=1;view.menu(angle);readout()};readout();
@@ -211,7 +234,7 @@ function launch(r,waiting=false){
  $('peerName').hidden=!r.online;
  if(r.online)$('peerName').textContent='◆ '+r.bots[0].name+' · '+cars[r.bots[0].id][0];
  $('hud').hidden=false;$('menu').hidden=true;
- count=3;lastCount=4;pending=0;state=waiting?'waiting':'race';clock=0;lag=0;
+ count=3;lastCount=4;pending=0;nextFrame=0;state=waiting?'waiting':'race';clock=0;lag=0;
  view.frameCost=0;cameraHUD();lightState();updateHud();drawDrive(false)
 }
 function resume(){closeDialog();state='race';clock=0;audioInit()}
@@ -261,13 +284,13 @@ function updateResults(){
  if(waiting){
    $('prize').textContent='Ждём финиша соперника…';
    if(!race.basePaid){
-     race.basePaid=450+(race.manual?150:0)+180*(race.laps-2);profile.credits+=race.basePaid;save()
+     race.basePaid=prizeFor(race.laps,2,2,race.manual);profile.credits+=race.basePaid;save()
    }
    return
  }
  if(!race.paid){
    race.paid=true;
-   if(race.online)race.reward=450+(race.place===1?300:0)+(race.manual?150:0)+180*(race.laps-2);
+   if(race.online)race.reward=prizeFor(race.laps,race.place,2,race.manual);
    if(profile.lastPaid!==race.serial){profile.credits+=race.reward-(race.basePaid||0);profile.lastPaid=race.serial;save()}
  }
  $('prize').innerHTML='Награда <b>+ '+price(race.reward)+' '+coin+'</b>'
@@ -370,10 +393,20 @@ function updateHud(){
  if(profile.high!=='seat'&&(view.dialKey!==r.gear*1000+Math.round(r.v*3.6)||!r.time)){drawDial();view.dialKey=r.gear*1000+Math.round(r.v*3.6)}
  weatherFX(r)
 }
-let lag=0;
+// Budget only drawing. Fixed-step physics, network traffic, timers and
+// saves run at the same cadence even on a 24 FPS presentation budget.
+let lag=0,nextFrame=0;
+function due(now){
+ if(!profile.fps)return true;
+ const step=1000/profile.fps;
+ if(now+.3<nextFrame)return false;
+ nextFrame=(nextFrame&&now-nextFrame<step?nextFrame:now)+step;
+ return true
+}
 function frame(now){
  requestAnimationFrame(frame);
- if(state==='menu'&&!dialog&&!document.hidden&&view instanceof View&&(view.tr.precip||view.tr.fog>.009||view.world.userData.stands.some(g=>g.visible))){
+ const present=due(now);
+ if(present&&state==='menu'&&!dialog&&!document.hidden&&view instanceof View&&(view.tr.precip||view.tr.fog>.009||view.world.userData.stands.some(g=>g.visible))){
    const elapsed=now-(view.lastPreview||now);
    view.previewBudget=elapsed>24?.55:1;
    view.lastPreview=now;view.world.userData.advance(now*.001,null,null,view.previewBudget||1);view.render()
@@ -400,6 +433,7 @@ function frame(now){
    count=room?.start?clamp((room.start-Date.now())/1000,0,3):Math.max(0,count-delta);
    if(lastCount!==Math.ceil(count)){lastCount=Math.ceil(count);beep(count>0?475:990)}
    if(count>0){
+     if(!present)return;
      engine(gas?.57:race.rpm,gas);
      $('signal').textContent=String(Math.ceil(count));drawDrive(false);return
    }
@@ -415,6 +449,7 @@ function frame(now){
  while(pending>=1/120){race.tick(1/120,gas,brake,(held.right||0)-(held.left||0),!!held.hand);pending-=1/120}
  if(race.online)broadcastPose();
  else if(race.time-savedAt>2){checkpoint();savedAt=race.time}
+ if(!present&&!race.finished)return;
  engine(race.rpm,gas);updateHud();drawDrive(brake);
  if(race.finished)finish()
 }

@@ -173,10 +173,15 @@ function environment(){
    c.fillStyle='#ffffff';c.fillRect(135*i,165+20*(i%3),85,11);
    c.fillStyle='#ffffff';c.fillRect(135*i+20,77,32,62)
  }
+ c.fillStyle=grad(c,0,180,0,259,'#dae9fa00','#d9eeffa1','#fffdf1','#8c9ca400');c.fillRect(0,180,1024,79);
+ for(const x of [16,285,538,836]){
+   c.fillStyle='#f9ffff';c.fillRect(x,119,119,9);c.fillRect(x+14,134,85,3);
+   c.fillStyle='#141924';c.fillRect(x+18,280,109,40);c.fillStyle='#dde5f1';c.fillRect(x+4,274,160,6)
+ }
  const t=texture(c.canvas);t.mapping=T.EquirectangularReflectionMapping;return t
 }
-function model(id,lod){
- const cfg=cars[id],car=makeCar(...cfg.slice(1,4),id%3,lod,id);
+function model(id,lod,density=4){
+ const cfg=cars[id],car=makeCar(...cfg.slice(1,4),id%3,lod,id,density);
  car.traverse(o=>{if(o.isMesh){o.castShadow=!lod;o.receiveShadow=!lod}});
  const c=canvas(128,256);c.fillStyle='#000';c.shadowColor='#000';c.shadowBlur=14;
  for(let i=0;i<3;i++){c.fillRect(37,34,54,190);for(const y of [41,177])c.fillRect(20,y,88,31)}
@@ -192,6 +197,11 @@ class View {
  constructor(el){
    this.el=el;this.root=new T.Scene();this.cam=new T.PerspectiveCamera(54,1,.075,1500);
    const renderer=this.renderer=new T.WebGLRenderer({canvas:el,antialias:false,powerPreference:'high-performance'});
+   // One dense 8K livery for the featured car. Avoid keeping a second
+   // large atlas alive when the player opens another garage tab.
+   const maximum=renderer.capabilities?.maxTextureSize||4096;
+   const small=typeof navigator!=='undefined'&&navigator.deviceMemory<=4;
+   this.paintScale=!small&&maximum>=8192&&renderer.capabilities?.isWebGL2?8:Math.min(4,maximum/1024);
    renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
    this.root.environment=environment();
    const sun=this.sun=new T.DirectionalLight('#fff0d6',2.45);
@@ -226,7 +236,8 @@ class View {
    if(id!==this.id){
      const reuse=this.spare?.id===id;
      if(this.spare&&!reuse)free(this.spare.car);
-     const car=reuse?this.spare.car:model(id,false);
+     if(this.paintScale===8&&this.hero){free(this.hero);this.hero=null}
+     const car=reuse?this.spare.car:model(id,false,this.paintScale);
      if(this.hero){this.hero.removeFromParent();this.spare={id:this.id,car:this.hero}}
      this.id=id;this.hero=car;this.root.add(car);this.refreshed=-Infinity;
    }
@@ -319,17 +330,18 @@ class View {
      let m=this.rivals[i],delta=wrap(b.s-r.s+tr.L/2,tr.L)-tr.L/2;
      m.visible=!b.finish&&!b.dnf&&delta>(inside?-180:-30)&&delta<295;
      if(!m.visible)return;
-     this.pose(m,b.s,b.x,b.remote?-b.angle:-b.dx*.012);
+     this.pose(m,b.s,b.x,b.remote?-b.angle:-(b.bodyTurn||0)*.012);
      m.userData.brake.emissiveIntensity=b.brake?5:.45;
      m.userData.lamp.emissiveIntensity=b.lights?4:0;m.userData.fogLamp.emissiveIntensity=b.fogs?4:0;
      for(let w of m.userData.wheels)w.rotation.x=-b.s/.36
    });
    const speed=r.v/90,portrait=c.aspect<1,far=high||portrait;
    const dist=(far?(high?10.3:8.8):6.25)+.38*speed;
-   const yaw=r.head+r.slip*.33,noise=r.impact*.07+(Math.abs(r.x)>7.55?.05*speed:.003*speed);
+   const yaw=r.head+r.slip*.33,noise=r.impact*.045+(Math.abs(r.x)>7.55?.018*speed:.003*speed);
+   const bob=Math.sin(r.time*37)*.31+Math.sin(r.time*23)*.18;
    c.clearViewOffset();c.near=.075;
    if(inside){
-     const y=cockpits[r.id][0]+noise*(Math.random()-.5)*.51;
+     const y=cockpits[r.id][0]+noise*bob*.51;
      c.near=r.id===17?1.19:r.id===8?.54:.65;
      c.fov=(portrait?78:68)+4*speed;
      c.position.set(p.x+.04*Math.sin(yaw),y,p.z-.04*Math.cos(yaw));
@@ -337,9 +349,9 @@ class View {
      this.render();rearCameras(this,r,p);return
    }
    c.fov=(far?55:53)+7*speed;
-   c.position.set(p.x-dist*Math.sin(yaw),(far?3.5:2.3)+noise*(Math.random()-.5),p.z+dist*Math.cos(yaw));
+   c.position.set(p.x-dist*Math.sin(yaw),(far?3.5:2.3)+noise*bob,p.z+dist*Math.cos(yaw));
    c.rotation.order='YXZ';
-   c.rotation.set(far?-.203:-.173,-yaw,-r.steer*speed*.025+noise*(Math.random()-.5)*.24);
+   c.rotation.set(far?-.203:-.173,-yaw,-r.steer*speed*.025+noise*Math.sin(r.time*31)*.09);
    this.render()
  }
 }
