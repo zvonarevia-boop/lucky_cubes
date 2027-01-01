@@ -88,24 +88,55 @@ function panorama(index,thumb=false){
 let asphaltAtlas;
 function asphalt(){
  if(asphaltAtlas)return asphaltAtlas;
- const n=2048,c=canvas(n,n),r=randomSource(1953),a=c.createImageData(n,n),lines=Array.from({length:n},()=>r()*9);
- for(let y=0,i=0;y<n;y++)for(let x=0;x<n;x++,i+=4){
-   const v=90+lines[x]+(r()-.5)*63+Math.sin(.0092*x)*3+Math.sin(.01227*y)*2+Math.cos(tau*x/n*13)*2-(r()<.032?39:0);
-   a.data[i]=v;a.data[i+1]=v+2;a.data[i+2]=v+6;a.data[i+3]=255
+ const n=4096,c=canvas(n,n),r=randomSource(1953),a=c.createImageData(n,n),d=a.data;
+ // Tileable coarse binder, sub-centimetre aggregate and longitudinal wear.
+ const field=Array.from({length:65536},()=>r()-.5);
+ const lane=Array.from({length:n},(_,x)=>{
+   let k=0;
+   for(let p of [167,247,379,589,702,782])k+=Math.exp(-(((x*.25-p)/21)**2));
+   return (r()-.5)*7-15*k
+ });
+ const rock=new Float32Array(2048*2048);
+ for(let j=0;j<rock.length;j++)rock[j]=(r()-.5)*39;
+ for(let y=0,i=0;y<n;y++){
+   const j=(y>>4)<<8,k=(j+256)&65535,v=(y&15)/16;
+   for(let x=0;x<n;x++,i+=4){
+     const u=(x&15)/16,b=x>>4,e=(b+1)&255;
+     const binder=mix(mix(field[j+b],field[j+e],u),mix(field[k+b],field[k+e],u),v);
+     const grain=r(),stone=rock[((y>>1)<<11)+(x>>1)];
+     const gray=89+lane[x]+binder*21+stone+47*(grain-.5)+(grain<.041?-21:grain>.977?24:0);
+     d[i]=gray+stone*.055;d[i+1]=gray+2;d[i+2]=gray+5-stone*.065;d[i+3]=255
+   }
  }
- c.putImageData(a,0,0);c.scale(2,2);
- for(let x of [167,247,379,589,702,782]){
-   for(let i=0;i<130;i++){c.fillStyle='#19172608';c.fillRect(x+r()*42-21,0,r()*4+1,1024)}
- }
- for(let i=0;i<22;i++){
-   c.strokeStyle='#17182212';c.lineWidth=r()*9+3;let x=r()*970,y=r()*650;
-   c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x,y+160,x+r()*80-40,y+r()*290+54);c.stroke()
- }
+ c.putImageData(a,0,0);c.scale(4,4);
  for(let j=0;j<68;j++){
    const x=r()*989+14,y=r()*947+38;
    for(let i=0;i<70;i++){
      c.fillStyle=i%6?'#1d192058':'#eadbcb68';
      c.fillRect(x+(r()+r()-1)*31,y+(r()+r()-1)*59,.4+r()*1.8,.6+r()*3)
+   }
+ }
+ // Fine branching cracks with chipped edges, and paired curved tyre rubs.
+ function crack(x,y,theta,n,width){
+   c.beginPath();c.moveTo(x,y);const forks=[];
+   for(let j=0;j<n;j++){
+     let ang=theta+(r()-.5)*1.64,l=1+r()*4;
+     x+=Math.cos(ang)*l;y+=Math.sin(ang)*l;theta+=(r()-.5)*.51;
+     if(x<8||x>1016||y<8||y>1016)break;
+     c.lineTo(x,y);
+     if(width>.47&&r()<.076)forks.push([x,y,theta+(r()<.5?1:-1),6+r()*14,.32])
+   }
+   c.strokeStyle='#19192040';c.lineWidth=width*3;c.stroke();
+   c.strokeStyle='#131317af';c.lineWidth=width;c.stroke();
+   for(const f of forks)crack(...f)
+ }
+ for(let j=0;j<11;j++)crack(32+r()*960,47+r()*805,r()*tau,19+r()*40,.46+r()*.4);
+ for(let j=0;j<7;j++){
+   const x=88+r()*742,y=40+r()*605,q=r()*75-38;
+   for(const dx of [0,104])for(let i=0;i<13;i++){
+     const px=x+dx+r()*15;
+     c.beginPath();c.moveTo(px,y+r()*45);c.quadraticCurveTo(px+q*.17,y+140,px+q,y+268+r()*53);
+     c.strokeStyle='#14131e0b';c.lineWidth=1+r()*2;c.stroke()
    }
  }
  asphaltAtlas=c.canvas;return asphaltAtlas

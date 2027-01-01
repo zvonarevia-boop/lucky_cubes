@@ -2,8 +2,8 @@
 const $=s=>document.getElementById(s),all=s=>[...document.querySelectorAll(s)],icon=(s,cl='')=>'<svg class="'+cl+'"><use href="#'+s+'"/></svg>';
 const coin='<i class="coin"></i>',price=n=>n.toLocaleString('ru-RU'),key='voltgp.save.v1';
 function fmt(s){let ms=Math.floor(s*1000);return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')}
-const defaults={gas:'KeyW',brake:'KeyS',left:'KeyA',right:'KeyD',hand:'Space',down:'KeyQ',up:'KeyE',lights:'KeyL',fogs:'KeyF',reset:'KeyR',cam:'KeyC',pause:'Escape'};
-const labels={gas:'Газ',brake:'Тормоз',left:'Налево',right:'Направо',hand:'Ручник',down:'Передача −',up:'Передача +',lights:'Фары',fogs:'Туманки',reset:'На трассу',cam:'Камера',pause:'Пауза'};
+const defaults={gas:'KeyW',brake:'KeyS',left:'KeyA',right:'KeyD',hand:'Space',down:'KeyQ',up:'KeyE',lights:'KeyL',fogs:'KeyF',reset:'KeyR',cam:'KeyC',wiper:'KeyV',pause:'Escape'};
+const labels={gas:'Газ',brake:'Тормоз',left:'Налево',right:'Направо',hand:'Ручник',down:'Передача −',up:'Передача +',lights:'Фары',fogs:'Туманки',reset:'На трассу',cam:'Камера',wiper:'Дворники',pause:'Пауза'};
 const profile={track:0,car:8,credits:0,own:[8],records:[],manual:false,audio:true,high:false,laps:2,keys:{...defaults},nick:''};
 const resumeKey='voltgp.solo.v3';
 let resumeData=null;
@@ -17,6 +17,10 @@ try{
  if(resumeData&&(!circuits[resumeData.track]||!profile.own.includes(resumeData.id)||!Array.isArray(resumeData.bots)||resumeData.bots.length!==7||resumeData.serial===profile.lastPaid))resumeData=null
 }catch{}
 profile.grid3=true;
+// Only change an existing graphics preference once on upgrade. Preserve bindings.
+if(!profile.ultra){profile.renderMode='4k';profile.ultra=true}
+if(!profile.keys.wiper)profile.keys.wiper=['KeyV','KeyB','KeyN',...Array.from({length:26},(_,j)=>'Key'+String.fromCharCode(65+j))].find(code=>!Object.values(profile.keys).includes(code));
+
 const save=()=>{try{localStorage.setItem(key,JSON.stringify(profile))}catch{}};
 const lapLabel=n=>n+(n===5?' кругов':' круга');
 const shop=selectable.filter(i=>i!==8).sort((a,b)=>cars[a][7]-cars[b][7]);
@@ -58,6 +62,7 @@ function setMode(manual){
 }
 function showMenu(t=0,id=profile.car){
  clearInterval(settleTimer);closeDialog();state='menu';tab=t;chosen=id;angle=0;resetKeys();engine(0,0);
+ if(view.seatRig){view.seatRig=null;$('interior').width=1;$('interior').height=1}
  $('hud').hidden=true;$('menu').hidden=false;
  $('raceInfo').hidden=!!t;$('carInfo').hidden=$('spin').hidden=!t;
  all('[data-tab]').forEach((el,i)=>el.classList.toggle('active',i===t));
@@ -127,8 +132,8 @@ let binding='';
 function setupKeys(){
  binding='';
  const items=Object.keys(defaults).map(k=>'<label>'+labels[k]+'<button class="bind" data-bind="'+k+'">'+keyName(profile.keys[k])+'</button></label>').join('');
- openDialog('keys','Настройки','<label class="quality">Разрешение графики<select id="quality"><option value="auto">Авто · до 2K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><p id="resolution"></p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
- const menu=$('quality');menu.value=profile.renderMode||'auto';
+ openDialog('keys','Настройки','<label class="quality">Разрешение графики<select id="quality"><option value="4k">4K · 3840 × 2160</option><option value="auto">Авто · до 4K</option><option value="2k">2K · 2560 × 1440</option><option value="hd">Full HD · 1920 × 1080</option></select></label><p id="resolution"></p><h3>Управление</h3><p id="keyTip">Нажмите кнопку с клавишей и выберите новую. Стрелки тоже работают. Настройки сохраняются автоматически.</p><div class="keys">'+items+'</div><p>Кнопка камеры переключает вид сзади, из кабины и сверху. В кабине доступны дворники. Поворачивайте сами. Перед виражами тормозите, на мокром покрытии отпускайте газ. В тумане включите жёлтый свет. На телефоне удерживайте стрелку и педаль одновременно.</p>',[['Готово',closeDialog],['Стандартные клавиши',()=>{profile.keys={...defaults};save();setupKeys()}]]);
+ const menu=$('quality');menu.value=profile.renderMode||'4k';
  const readout=()=>{$('resolution').textContent='Кадр '+view.el.width+' × '+view.el.height+' · '+(menu.value==='auto'?'Разрешение в гонке зависит от частоты кадров.':'Фиксированное качество с учётом пропорций экрана.')};
  menu.onchange=()=>{profile.renderMode=menu.value;save();view.quality=1;view.menu(angle);readout()};readout();
  all('[data-bind]').forEach(b=>b.onclick=()=>{
@@ -206,7 +211,7 @@ function launch(r,waiting=false){
  if(r.online)$('peerName').textContent='◆ '+r.bots[0].name+' · '+cars[r.bots[0].id][0];
  $('hud').hidden=false;$('menu').hidden=true;
  count=3;lastCount=4;pending=0;state=waiting?'waiting':'race';clock=0;lag=0;
- lightState();updateHud();view.drive(race,false,profile.high)
+ cameraHUD();lightState();updateHud();drawDrive(false)
 }
 function resume(){closeDialog();state='race';clock=0;audioInit()}
 function pause(){
@@ -266,16 +271,35 @@ function updateResults(){
  }
  $('prize').innerHTML='Награда <b>+ '+price(race.reward)+' '+coin+'</b>'
 }
-function switchCam(){profile.high=!profile.high;save()}
+function cameraHUD(){
+ const inCar=profile.high==='seat';
+ $('hud').classList.toggle('inside',inCar);
+ $('interior').hidden=$('wiperBtn').hidden=!inCar;
+ $('cam').setAttribute('title',(inCar?'Из кабины':profile.high?'Сверху':'Сзади')+' · '+keyName(profile.keys.cam));
+ $('wiperBtn').title='Дворники · '+keyName(profile.keys.wiper);
+ $('wiperBtn').classList.toggle('on',!!race.wiper);
+ $('wiperBtn').setAttribute('aria-pressed',!!race.wiper)
+}
+function switchCam(){
+ if(!race||state!=='race'||dialog)return;
+ profile.high=profile.high==='seat'?true:profile.high?false:'seat';
+ cameraHUD();save()
+}
+function drawDrive(brake){
+ view.drive(race,brake,profile.high);
+ if(profile.high==='seat')drawInterior(view,race,$('interior'),race.time-Math.max(0,count))
+}
 function action(k){
  if(k==='pause'){if(state==='paused')resume();else pause();return}
  if(state!=='race'||dialog)return;
  if(k==='cam')switchCam();
+ if(k==='wiper'&&profile.high==='seat'){race.wiper=!race.wiper;cameraHUD();checkpoint()}
  if(k==='up'||k==='down')shift(k==='up'?1:-1);
  if(k==='reset'&&count<=0)race.reset();
  if(k==='lights'||k==='fogs'){race[k]=!race[k];lightState();checkpoint()}
 }
 $('pauseBtn').onclick=pause;$('cam').onclick=switchCam;
+$('wiperBtn').onclick=()=>action('wiper');
 $('resetBtn').onclick=()=>action('reset');$('lightBtn').onclick=()=>action('lights');$('fogBtn').onclick=()=>action('fogs');
 function shift(d){if(race?.manual&&state==='race'&&count<=0)race.change(d)}
 window.addEventListener('keydown',e=>{
@@ -330,6 +354,7 @@ function updateHud(){
  else if(r.hazard)hint=({mud:'Грязь',ice:'Гололёд',water:'Лужа'})[r.hazard]+' · скользко';
  else if(r.tr.fog>.02&&!r.fogs&&(count>0||r.time<5))hint='Включите противотуманки  '+keyName(profile.keys.fogs);
  else if(r.tr.id===6&&!r.lights&&(count>0||r.time<5))hint='Включите фары  '+keyName(profile.keys.lights);
+ else if(profile.high==='seat'&&r.tr.precip>0&&!r.wiper&&r.time>4&&r.time<9)hint='Дворники  '+keyName(profile.keys.wiper);
  else if(count>0||r.time>1&&r.v<1)hint=matchMedia('(pointer:coarse)').matches?'Удерживайте газ':'Газ  '+keyName(profile.keys.gas)+'   ·   Руль  '+keyName(profile.keys.left)+' / '+keyName(profile.keys.right);
  else if(shiftUp)hint='Повысьте передачу  +';
  else if(manual&&r.gear>1&&r.rpm<.52)hint='Понизьте передачу  −';
@@ -338,7 +363,7 @@ function updateHud(){
  else if(r.v>r.tr.limit(r.s+27)*1.25)hint=r.tr.curve(r.s+27)>0?'Тормозите   →':'←   Тормозите';
  if($('hint').textContent!==hint)$('hint').textContent=hint;
  for(let b of all('[data-key]'))b.classList.toggle('pressed',!!held[b.dataset.key]);
- drawMap();drawDial();weatherFX(r)
+ drawMap();if(profile.high!=='seat')drawDial();weatherFX(r)
 }
 let lag=0;
 function frame(now){
@@ -357,7 +382,7 @@ function frame(now){
    if(lastCount!==Math.ceil(count)){lastCount=Math.ceil(count);beep(count>0?475:990)}
    if(count>0){
      engine(gas?.57:race.rpm,gas);
-     $('signal').textContent=String(Math.ceil(count));view.drive(race,false,profile.high);return
+     $('signal').textContent=String(Math.ceil(count));drawDrive(false);return
    }
  }
  if(race.online){
@@ -371,10 +396,10 @@ function frame(now){
  while(pending>=1/120){race.tick(1/120,gas,brake,(held.right||0)-(held.left||0),!!held.hand);pending-=1/120}
  if(race.online)broadcastPose();
  else if(race.time-savedAt>2){checkpoint();savedAt=race.time}
- engine(race.rpm,gas);updateHud();view.drive(race,brake,profile.high);
+ engine(race.rpm,gas);updateHud();drawDrive(brake);
  if(race.finished)finish()
 }
-window.addEventListener('resize',()=>{if(!view)return;if(state==='menu')view.menu(angle);else{view.size(true);view.drive(race,false,profile.high);weatherFX(race)}});
+window.addEventListener('resize',()=>{if(!view)return;if(state==='menu')view.menu(angle);else{view.size(true);drawDrive(false);weatherFX(race)}});
 function boot(){
  const el=$('view');
  try{view=new View(el);setMode(profile.manual);audioIcons();showMenu()}

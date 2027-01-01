@@ -7,7 +7,7 @@
 <title>VOLT GP — Формульные гонки</title>
 <meta name="description" content="Гоняйся с другом по ссылке или с семью соперниками на восьми трассах. В гараже 16 машин, от ретро до гиперкара.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -66,7 +66,7 @@
  </footer>
 </main>
 <section id="hud" hidden>
- <div id="fx"></div>
+ <canvas id="interior" hidden></canvas><div id="fx"></div>
  <div class="topleft">
   <div class="pos"><b id="position">8</b><span id="field">/ 8</span></div>
   <div><small>Круг <b id="lap">1 / 2</b></small><div id="time">00:00.000</div></div>
@@ -79,6 +79,7 @@
  <div id="accessories">
   <button id="lightBtn" aria-label="Фары" title="Фары" class="round"><svg><use href="#lights"/></svg></button>
   <button id="fogBtn" aria-label="Противотуманные фары" title="Противотуманки" class="round"><svg><use href="#fogs"/></svg></button>
+  <button class="round" id="wiperBtn" aria-label="Дворники" hidden><svg viewBox="0 0 24 24"><path d="M2 7Q12 .6 22 7l-4 10Q12 14.8 6 17Z"/><path d="M12 19 6.7 8.5M4.6 9.7Q9 6.5 13 7"/><circle cx="12" cy="19" r="1.25"/></svg></button>
   <button id="resetBtn" aria-label="На трассу" title="На трассу" class="round"><svg><use href="#restore"/></svg></button>
  </div><div id="peerName" hidden></div>
  <canvas id="map" width="860" height="660"></canvas>
@@ -101,5 +102,5 @@
 </section>
 <div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true"></section></div>
 <div id="loading"><div class="brand">VOLT<em>GP</em></div><div class="loader"></div></div>
-<script src="three.min.js"></script><script src="race.js?v=4"></script><script src="art.js?v=6"></script><script src="car.js?v=6"></script><script src="world.js?v=6"></script><script src="fallback.js?v=6"></script><script src="effects.js?v=6"></script><script src="peerjs.min.js?v=4"></script><script src="lobby.js?v=5"></script><script src="game.js?v=6"></script>
+<script src="three.min.js"></script><script src="race.js?v=4"></script><script src="art.js?v=7"></script><script src="car.js?v=7"></script><script src="world.js?v=7"></script><script src="fallback.js?v=7"></script><script src="effects.js?v=7"></script><script src="peerjs.min.js?v=4"></script><script src="lobby.js?v=5"></script><script src="cockpit.js?v=7"></script><script src="game.js?v=7"></script>
 </body></html>

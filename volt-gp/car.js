@@ -63,7 +63,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1){
   }
   // Bodywork lofts, each station = [longitudinal position, half-width, floor, crest, x offset].
   function shell(m,stations,power=.7){
-    const count=lod?16:48, pos=[],idx=[],f=a=>Math.sign(a)*Math.abs(a)**power;
+    const count=lod?16:64, pos=[],idx=[],f=a=>Math.sign(a)*Math.abs(a)**power;
     if(!lod&&stations.length>=4){
       const samples=[];
       for(let i=0;i<stations.length-1;i++){
@@ -90,7 +90,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1){
     g.setIndex(idx);g.computeVertexNormals();add(g,m);
   }
   const spec = variant % 3;
-  const canvas=document.createElement('canvas'),s=lod?.5:2;
+  const canvas=document.createElement('canvas'),s=lod?.75:4;
   canvas.width=1024*s;canvas.height=512*s;
   const c=canvas.getContext('2d'); c.scale(s,s);c.textAlign='center';c.textBaseline='middle';
   function print(t,x,y,size,color,stretch=1){
@@ -104,7 +104,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1){
   print(String(num).padStart(2,'0'),120,259,155,'white',1.1);
   print(word,621,254,149,'#fff',1.55);
 
-  let map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;map.anisotropy=12;
+  let map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;map.anisotropy=16;
   const label=mat(0xffffff,.07,.45,{map,alphaTest:.35});
   function decal(x,y,z,w,h,rx,ry,rect){
     const g=new T.PlaneGeometry(w,h).rotateX(rx).rotateY(ry),uv=g.attributes.uv;
@@ -118,10 +118,10 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1){
     for(const side of [-1,1]){
       const group=new T.Group();
       const profile=[[.214,-w],[rad-.045,-w],[rad-.016,-w+.011],[rad-.004,-w+.03],[rad,-w+.065],[rad,w-.065],[rad-.004,w-.03],[rad-.016,w-.011],[rad-.045,w],[.214,w],[.214,-w]];
-      add(new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),lod?24:72).rotateZ(-Math.PI/2),tyre);
+      add(new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),lod?24:88).rotateZ(-Math.PI/2),tyre);
       const edge=side*(w+.002);
       function rim(m,r,d,at=edge){
-        add(new T.TorusGeometry(r,d,lod?3:6,lod?24:72).rotateY(Math.PI/2),m,at,0,0);
+        add(new T.TorusGeometry(r,d,lod?3:6,lod?24:88).rotateY(Math.PI/2),m,at,0,0);
       }
       rim(rings,.293,kind?.009:.007);
       rod(lod?tyre:cf,[-w+.01,0,0],[w-.01,0,0],.221);
@@ -259,14 +259,13 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1){
     if(hyper){
       // Bolide X. Blue spine, floating front arches, horseshoe grille and X optics.
       const carbon=trim,black=mat(0x080c13,.24,.31),blade=mat(0x0d293a,.65,.195);
-      const optic=mat(0xeeffff,.1,.125,{emissive:0xc2ecff,emissiveIntensity:.84});
+      const optic=mat(0xfafcff,.04,.16,{emissive:0xc2ecff,emissiveIntensity:1.55});
+      optic.side=blade.side=lamp.side=T.DoubleSide;
       const dl=mat(0x05080d,.05,.68);
-      box(cf,0,.098,.01,1.888,.084,4.52);
       shell(carbon,[[-2.413,.218,.14,.425],[-2.151,.69,.107,.491],[-1.535,.836,.094,.547],[-.83,.871,.108,.598],[-.19,.864,.111,.665],[.886,.908,.119,.736],[1.725,.91,.118,.681],[2.217,.785,.132,.583]],.54);
       // Central blue nose with a narrow ridge and two deep cooling ducts.
       shell(body,[[-2.49,.182,.276,.494],[-2.371,.443,.387,.52],[-2.193,.626,.419,.547],[-1.881,.706,.432,.565],[-1.345,.635,.469,.638],[-.949,.512,.52,.672],[.45,.579,.482,.617],[1.835,.477,.351,.583]],.68);
       shell(cf,[[-2.445,.019,.473,.505],[-2.092,.014,.541,.565],[-1.314,.018,.591,.633],[-1.038,.009,.632,.654]]);
-      shell(black,[[-2.535,.22,.11,.182],[-2.405,.714,.086,.129],[-2.19,1.063,.068,.126],[-1.738,1.033,.068,.12],[-.791,.853,.065,.115]],.44);
       // Curved cockpit, carbon roof with functional-looking inlet and dorsal fin.
       shell(glass,[[-1.255,.29,.573,.66],[-1.076,.465,.585,.766],[-.721,.548,.597,.935],[-.31,.551,.612,1.06],[.148,.541,.603,1.096],[.501,.524,.614,1.077],[.981,.461,.577,.953],[1.489,.354,.534,.773]],.81);
       shell(carbon,[[-.496,.071,.994,1.018],[-.178,.345,1.026,1.101],[.32,.42,1.021,1.126],[.735,.409,.958,1.054],[1.24,.418,.69,.919],[1.857,.408,.573,.791],[2.169,.237,.504,.706]],.65);
@@ -296,45 +295,61 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1){
       decal(0,.619,2.242,.479,.077,0,0,[264,132,744,240]);
       for(let d of [-1,1]){
         // Wheel pods leave the matte black aero discs and tyre shoulders exposed.
-        shell(body,[[-2.281,.161,.389,.494,.749*d],[-2.202,.254,.412,.596,.747*d],[-2.015,.267,.519,.719,.765*d],[-1.752,.279,.569,.8,.783*d],[-1.511,.261,.58,.817,.79*d],[-1.23,.237,.495,.763,.795*d],[-.942,.192,.409,.663,.823*d],[-.664,.091,.337,.573,.831*d]],.573);
+        const arches=[[-2.281,.161,.389,.494,.749*d],[-2.202,.254,.412,.596,.747*d],[-2.015,.267,.519,.719,.765*d],[-1.752,.279,.569,.8,.783*d],[-1.511,.261,.58,.817,.79*d],[-1.23,.237,.495,.763,.795*d],[-.942,.192,.409,.663,.823*d],[-.664,.091,.337,.573,.831*d]];
+        shell(body,arches,.573);
         shell(carbon,[[.72,.114,.268,.654,.747*d],[1.193,.201,.311,.788,.818*d],[1.63,.233,.445,.833,.835*d],[1.963,.24,.323,.798,.818*d],[2.274,.183,.245,.643,.795*d]],.51);
         shell(dl,[[-2.078,.022,.547,.565,.416*d],[-2.019,.093,.533,.583,.445*d],[-1.711,.108,.54,.619,.451*d],[-1.334,.061,.55,.646,.426*d],[-1.151,.022,.575,.667,.389*d]],.75);
         rod(body,[.294*d,.54,-2.182],[.342*d,.645,-1.304],.019,.029);
-        shell(dl,[[-2.402,.099,.156,.357,.401*d],[-2.318,.239,.134,.418,.565*d],[-2.219,.352,.121,.431,.657*d],[-2.088,.303,.174,.417,.712*d]],.38);
+        shell(dl,[[-2.393,.04,.282,.374,.337*d],[-2.334,.224,.198,.421,.502*d],[-2.217,.343,.165,.438,.599*d],[-2.024,.317,.183,.471,.647*d],[-1.794,.166,.208,.502,.624*d]],.38);
         rod(cf,[d*.186,.418,-2.492],[d*.942,.457,-2.233],.044,.034);
-        rod(body,[d*.232,.123,-2.483],[d*.998,.121,-2.207],.015,.024);
-        rod(carbon,[d*.909,.395,-2.211],[d*.989,.123,-2.182],.048,.025);
-        // Flush asymmetric crossed daytime strips on the curved blue brows.
-        const lights=[[.559,.474,.954,.655],[.757,.459,.698,.668]];
-        for(const [x0,y0,x1,y1] of lights){
-          const point=i=>{
-            const y=mix(y0,y1,i/7),f=(y-.459)/.209;
-            return [d*mix(x0,x1,i/7),y,-2.315+.171*f*f]
-          };
-          for(let j=0;j<7;j++){
-            const a=point(j),b=point(j+1);
-            rod(blade,a,b,.018);
-            a[2]-=.018;b[2]-=.018;
-            rod(optic,a,b,.016);egg(optic,...b,.016,.016,.016)
+        // Fit a recessed strip and two crossing blades directly to the fender
+        // profile. The surface and the light guides use the same stations.
+        function wrapLight(material,from,to,width,depth){
+          const pos=[],ix=[],dy=to[1]-from[1],dx=to[0]-from[0],len=Math.hypot(dx,dy);
+          const steps=lod?12:32;
+          for(let j=0;j<=steps;j++){
+            const t=j/steps;
+            for(const sign of [-1,1]){
+              const shift=sign*width*(.69+.31*Math.sin(t*Math.PI));
+              const x=mix(from[0],to[0],t)-shift*dy/len,z=mix(from[1],to[1],t)+shift*dx/len;
+              const k=z<arches[1][0]?0:1;
+              const a=arches[Math.max(0,k-1)],b=arches[k],c=arches[k+1],e=arches[k+2];
+              const h=clamp((z-b[0])/(c[0]-b[0]),0,1);
+              const at=m=>lod?mix(b[m],c[m],h):mix(b[m],c[m],h*h*(3-2*h))+h*(1-h)*((1-h)*(c[m]-a[m])-h*(e[m]-b[m]))*.5;
+              const fraction=Math.min(.99,Math.abs((x-Math.abs(at(4)))/at(1)));
+              const y=(at(2)+at(3)+(at(3)-at(2))*Math.pow(1-Math.pow(fraction,2/.573),.573/2))*.5;
+              pos.push(d*x,y+depth,z-depth*.55)
+            }
+            if(j){
+              const o=j*2;
+              if(d===-1)ix.push(o-2,o,o-1,o-1,o,o+1);
+              else ix.push(o-2,o-1,o,o-1,o+1,o)
+            }
           }
+          const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+          g.setIndex(ix);g.computeVertexNormals();add(g,material)
         }
-        for(let n=0;n<4;n++){
-          const x=d*(.663+n*.049),z=-2.347+n*.017;
-          box(black,x,.403,z,.049,.048,.048,0,d*.27);
-          box(lamp,x,.405,z-.025,.034,.023,.009,0,d*.27)
+        for(const [a,b,width] of [[[.576,-2.253],[.964,-2.036],.0145],[[.793,-2.257],[.728,-2.028],.0115]]){
+          wrapLight(blade,a,b,width+.005,.0045);
+          wrapLight(lamp,a,b,width,.008);
+          wrapLight(optic,a,b,width*.61,.011)
         }
-        rod(fogLamp,[d*.565,.169,-2.378],[d*.699,.171,-2.33],.009);
+        for(let j=0;j<4;j++){
+          const x=d*(.656+j*.056),z=-2.299+j*.014;
+          box(dl,x,.424,z,.055,.036,.027,.02,d*.24);
+          box(lamp,x,.425,z-.014,.036,.014,.006,0,d*.24)
+        }
+        rod(fogLamp,[d*.56,.184,-2.355],[d*.648,.181,-2.328],.008);
+        shell(body,[[-2.377,.036,.18,.27,d*.344],[-2.322,.145,.161,.234,d*.544],[-2.225,.17,.15,.209,d*.785],[-2.139,.083,.167,.254,d*.908]],.76);
         for(let j=0;j<5;j++)box(cf,d*.815,.797-j*j*.005,-1.447+j*.067,.216,.013,.028,.12);
         // Swept carbon doors, arching blue intake frames, lip and skirt.
         shell(carbon,[[-1.08,.104,.21,.466,.823*d],[-.856,.164,.155,.558,.833*d],[-.44,.191,.179,.603,.816*d],[.239,.169,.207,.665,.8*d],[.818,.178,.133,.749,.845*d],[1.269,.142,.159,.721,.87*d]],.43);
         shell(body,[[-.81,.063,.583,.618,.643*d],[.14,.135,.62,.667,.683*d],[.613,.163,.637,.81,.706*d],[.991,.111,.711,.868,.792*d],[1.281,.055,.768,.803,.823*d]],.47);
-        rod(body,[d*.975,.371,.58],[d*.856,.841,1.02],.041,.053);
+        shell(body,[[-.886,.012,.167,.227,d*.922],[-.568,.023,.163,.185,d*.972],[.037,.017,.19,.218,d*.938],[.88,.022,.132,.158,d*.967],[1.127,.009,.155,.191,d*.962]],.73);
         shell(black,[[.364,.026,.635,.675,.982*d],[.693,.079,.53,.694,.984*d],[.927,.073,.464,.743,.992*d],[1.029,.025,.413,.752,.99*d]],.42);
         for(let j=0;j<6;j++)box(cf,1.065*d,.598,.711+j*.048,.01,.124+.024*j,.012,.16);
         rod(cf,[d*.51,.793,-.678],[d*.874,.783,-.867],.014,.021);egg(carbon,d*.919,.784,-.882,.099,.043,.076);
         for(let j=0;j<3;j++)box(black,d*1.004,.378,-.727+.101*j,.037,.353,.047,.234);
-        box(body,d*.983,.107,.126,.131,.044,2.369);
-        rod(cf,[.956*d,.151,-.956],[.95*d,.154,.916],.031);
         rod(carbon,[.748*d,.703,1.681],[.781*d,1.04,2.017],.039,.061);
         box(carbon,d*1.011,1.026,2.015,.025,.246,.45,-.099);
         box(body,d*1.023,1.134,2.014,.012,.029,.452,-.099);
@@ -345,8 +360,7 @@ function makeCar(paint,accent,num,variant=0,lod=false,id=-1){
           rod(metal,[.107*d,.421+.079*v,2.165],[.107*d,.421+.079*v,2.376],.077,.08);
           rod(dl,[.107*d,.421+.079*v,2.37],[.107*d,.421+.079*v,2.381],.066)
         }
-        for(let j=0;j<5;j++)box(cf,d*(.168+.181*j),.185,2.185,.025,.189,.486,-.092);
-        rod(body,[.104*d,.102,2.35],[.936*d,.153,2.36],.016)
+        for(let j=0;j<5;j++)box(cf,d*(.168+.159*j),.203,2.15,.023,.129,.406,-.092);
       }
       return
     }

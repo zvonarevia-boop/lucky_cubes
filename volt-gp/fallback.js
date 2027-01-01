@@ -78,7 +78,7 @@ class LiteView {
  }
  grid(r){
    this.quality=1;this.size(true);this.lastS=null;
-   for(const i of [this.id,...r.bots.map(o=>o.id)])if(!this.sprites[i]||(i===this.id&&this.sprites[i].width<960))this.sprites[i]=carSprite(i,0,false,i===this.id?960:276)
+   for(const i of [this.id,...r.bots.map(o=>o.id)])if(!this.sprites[i]||(i===this.id&&this.sprites[i].width<1400))this.sprites[i]=carSprite(i,0,false,i===this.id?1400:288)
  }
  backdrop(theta,hi){
    const {w,h,c,sky}=this;
@@ -103,7 +103,7 @@ class LiteView {
    for(let i=0;i<15;i++)polygon(c,[w*i/15,hh+h*.023,w*(i+1)/15,hh+h*.023,w*(i+1)/15,hh+h*(.15-.12*(i+1)/15),w*i/15,hh+h*(.15-.12*i/15)],i%2?'#ee3040':'#fafafa');
    c.fillStyle=grad(c,0,hh,0,h,'#10151d22','#ffffff1a','#05081274');c.fillRect(0,hh,w,h);
    if(this.posterId!==this.id||angle!==this.posterAngle){
-     this.poster=carSprite(this.id,Math.PI+.94-angle,true,angle?Math.min(1260,Math.round(this.w*.71)):1664);
+     this.poster=carSprite(this.id,Math.PI+.94-angle,true,angle?Math.min(1536,Math.round(this.w*.71)):Math.min(2640,Math.max(1664,Math.round(this.w*.72))));
      this.posterId=this.id;this.posterAngle=angle
    }
    const sprite=this.poster;
@@ -199,12 +199,12 @@ class LiteView {
  drive(r,brake,high){
    const now=r.time||(typeof count==='number'?-count:0);
    const fr=Math.floor(now*30);
-   if(this.lastS===r.s&&this.lastCam===high&&this.lastBrake===brake&&this.prevFrame===fr&&this.lastYaw===r.head&&this.lastFog===r.fogs&&this.lastLight===r.lights&&!r.online)return;
+   if(high!=='seat'&&this.lastS===r.s&&this.lastCam===high&&this.lastBrake===brake&&this.prevFrame===fr&&this.lastYaw===r.head&&this.lastFog===r.fogs&&this.lastLight===r.lights&&!r.online)return;
    this.lastLight=r.lights;
    this.prevFrame=fr;this.lastYaw=r.head;this.lastFog=r.fogs;
    this.lastS=r.s;this.lastCam=high;this.lastBrake=brake;
-   const {c,w,h,tr}=this,far=high||w<h,back=far?(high?10.6:8.85):6.25,hi=h*.32;
-   const a=tr.at(r.s,r.x),focal=h*.91,eye=far?3.5:2.3;
+   const {c,w,h,tr}=this,inside=high==='seat',far=high||w<h,back=inside?0:far?(high?10.6:8.85):6.25,hi=h*(inside?.407:.32);
+   const a=tr.at(r.s,r.x),focal=h*(inside?.742:.91),eye=inside?cockpits[r.id][0]:far?3.5:2.3;
    a.rz=Math.sin(r.head);a.rx=Math.cos(r.head);a.x-=back*a.rz;a.z+=back*a.rx;a.yaw=-r.head;
    this.backdrop(a.yaw,hi);c.fillStyle=tr.green;c.fillRect(0,hi,w,h);
    const point=(px,pz,y)=>{
@@ -300,6 +300,10 @@ class LiteView {
       c.fillStyle='rgba(6,14,39,'+(1-tr.light)*.53+')';c.fillRect(0,0,w,h)
    }
    this.precipitation(c,r,a,point,now,false);
+   if(inside){
+     this.precipitation(c,r,a,point,now,true);
+     liteMirrors(this,r,a);return
+   }
    const img=this.sprites[this.id],b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
    c.save();c.translate(w/2,h*.85);c.scale(1,.3);glow(c,0,0,b*.67,'#020409fb');c.restore();
    c.drawImage(img,(w-b)/2,h*.85-bh,b,bh);

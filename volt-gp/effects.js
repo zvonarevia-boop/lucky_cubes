@@ -1,10 +1,10 @@
 'use strict';
 // Backing-store resolution is independent of CSS and device pixel ratio.
 function renderScale(racing,quality) {
- const mode=typeof profile!=='undefined'?profile.renderMode:'auto';
+ const mode=typeof profile!=='undefined'?profile.renderMode:'4k';
  const w=innerWidth,h=innerHeight,major=Math.max(w,h),minor=Math.min(w,h);
- const target=mode==='hd'?1920:2560,cap=Math.min(target/major,target*9/16/minor);
- if(mode==='2k'||mode==='hd')return cap;
+ const target=mode==='hd'?1920:mode==='2k'?2560:3840,cap=Math.min(target/major,target*9/16/minor);
+ if(mode!=='auto')return cap;
  return Math.min(cap,Math.max(devicePixelRatio||1,Math.min(2,cap)))*(racing?quality:1)
 }
 function standSites(tr){return [-49,-12,25,62,99,tr.L*.52,tr.L*.52+37]}

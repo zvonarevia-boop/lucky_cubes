@@ -232,3 +232,15 @@ nav{gap:2.2vw}#lobby svg{color:#ff4656}
 #dialog .quality select{margin:0;width:auto;max-width:60%;font-weight:600}
 #dialog #resolution{font-size:.82em;color:#bbc3d2}
 #dialog h3{margin:.9em 0 .45em}
+
+#interior{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
+#hud.inside .dash{display:none}
+#hud.inside #map{width:min(17vw,26vh)}
+#hud.inside #wiperBtn.on{color:#cef6ff;background:#065a89;border-color:#94e9ff}
+@media (max-aspect-ratio:1/1){#hud.inside #map{width:26vw}#hud.inside #accessories{gap:.3em}}
+@media(max-height:570px) and (orientation:landscape){
+ #hud.inside #map{width:20vh}
+ #hud.inside #accessories{top:22vh;gap:.32em}
+ #hud.inside #accessories .round{height:9vh;width:9vh}
+ #hud.inside #peerName{top:31.5vh}
+}

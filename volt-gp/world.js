@@ -85,7 +85,7 @@ function buildWorld(root,tr,index){
  for(let i=-128;i<=256;i+=16){c.moveTo(i,0);c.lineTo(i+128,128);c.moveTo(i,0);c.lineTo(i-128,128)}c.stroke();
  fence.finish(solid(0xffffff,{map:texture(c.canvas),transparent:true,depthWrite:false}));
  const road=texture(asphalt());
- const asphaltMesh=surface.finish(coat(new T.MeshStandardMaterial({map:road,roughness:tr.precip>0?.37:.79,metalness:tr.precip>0?.16:.04,side:T.DoubleSide}),true));
+ const asphaltMesh=surface.finish(coat(new T.MeshStandardMaterial({map:road,bumpMap:road,bumpScale:.009,roughness:tr.precip>0?.37:.79,metalness:tr.precip>0?.16:.04,side:T.DoubleSide}),true));
  asphaltMesh.receiveShadow=true;asphaltMesh.layers.set(1);
  const turf=canvas(256,256);turf.fillStyle='#e7e7e7';turf.fillRect(0,0,256,256);
  for(let j=0;j<15000;j++){turf.fillStyle=r()<.5?'#4c4c4c55':'#ffffff77';turf.fillRect(256*r(),256*r(),1,4)}
@@ -180,6 +180,10 @@ function model(id,lod){
  car.traverse(o=>{if(o.isMesh){o.castShadow=!lod;o.receiveShadow=!lod}});
  const c=canvas(128,256);c.fillStyle='#000';c.shadowColor='#000';c.shadowBlur=14;
  for(let i=0;i<3;i++){c.fillRect(37,34,54,190);for(const y of [41,177])c.fillRect(20,y,88,31)}
+ if(id===17){
+   c.clearRect(0,0,128,256);c.shadowBlur=0;
+   c.save();c.translate(64,128);c.scale(1,2.21);glow(c,0,0,60,'#000000ed');c.restore()
+ }
  const sh=new T.Mesh(new T.PlaneGeometry(3.13,6.12),new T.MeshBasicMaterial({map:texture(c.canvas),transparent:true,opacity:.8,depthWrite:false}));
  sh.rotation.x=-Math.PI*.5;sh.position.y=.044;sh.layers.set(1);car.add(sh);
  return car
@@ -263,7 +267,7 @@ class View {
    this.renderer.render(this.root,c)
  }
  menu(angle=0){
-   this.quality=1;this.angle=angle;this.rivals.forEach(m=>m.visible=false);
+   this.cam.near=.075;this.quality=1;this.angle=angle;this.rivals.forEach(m=>m.visible=false);
    this.key.intensity=1.48;this.root.fog.density=this.tr.fog;
    this.world.userData.projectors.lightPower.value.set(0,0);
    this.world.userData.advance(0,null,null);
@@ -297,9 +301,10 @@ class View {
      w.rotation.order='YXZ';w.rotation.x=-r.s/.36;
      if(w.position.z<0)w.rotation.y=-r.steer*.24
    }
+   const inside=high==='seat';
    r.bots.forEach((b,i)=>{
      let m=this.rivals[i],delta=wrap(b.s-r.s+tr.L/2,tr.L)-tr.L/2;
-     m.visible=!b.finish&&!b.dnf&&delta>-4&&delta<295;
+     m.visible=!b.finish&&!b.dnf&&delta>(inside?-180:-4)&&delta<295;
      if(!m.visible)return;
      this.pose(m,b.s,b.x,b.remote?-b.angle:-b.dx*.012);
      m.userData.brake.emissiveIntensity=b.brake?5:.45;
@@ -309,7 +314,16 @@ class View {
    const speed=r.v/90,portrait=c.aspect<1,far=high||portrait;
    const dist=(far?(high?10.3:8.8):6.25)+.38*speed;
    const yaw=r.head+r.slip*.33,noise=r.impact*.07+(Math.abs(r.x)>7.55?.05*speed:.003*speed);
-   c.clearViewOffset();c.fov=(far?55:53)+7*speed;
+   c.clearViewOffset();c.near=.075;
+   if(inside){
+     const y=cockpits[r.id][0]+noise*(Math.random()-.5)*.51;
+     c.near=r.id===17?1.19:r.id===8?.54:.65;
+     c.fov=(portrait?78:68)+4*speed;
+     c.position.set(p.x+.04*Math.sin(yaw),y,p.z-.04*Math.cos(yaw));
+     c.rotation.set(-.122,-yaw,-r.steer*speed*.022,'YXZ');
+     this.render();rearCameras(this,r,p);return
+   }
+   c.fov=(far?55:53)+7*speed;
    c.position.set(p.x-dist*Math.sin(yaw),(far?3.5:2.3)+noise*(Math.random()-.5),p.z+dist*Math.cos(yaw));
    c.rotation.order='YXZ';
    c.rotation.set(far?-.203:-.173,-yaw,-r.steer*speed*.025+noise*(Math.random()-.5)*.24);
