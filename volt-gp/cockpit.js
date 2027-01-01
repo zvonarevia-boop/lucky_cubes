@@ -111,7 +111,7 @@ function liteMirrors(view,r,origin){
 // The cockpit uses a 1000-unit vertical coordinate system. Dashboard, wheel,
 // visor and mirror bezels share the physical size of the active drawing buffer.
 function paintCabin(c,W,r,lite,baseOnly){
- const [name,paint,trim,num,max]=cars[r.id],id=r.id;
+ const [name,paint,trim,num]=cars[r.id],id=r.id;
  const [,style,led,layout,span,travel,suit]=cockpits[id];
  const gt=style==='gt',vintage=layout===3,wood=style==='wood',speed=Math.round(r.v*3.6),rpm=r.rpm;
  const frame=W*.5,unit=Math.min(1,W/(W<1000?1040:1220)),bank=r.steer*travel;
@@ -206,12 +206,12 @@ function paintCabin(c,W,r,lite,baseOnly){
        disk(23+i*32,42,12,'#0d1017','#5c6573',2);disk(23+i*32,42,7,i===id%3?led:'#333d4b')
      }
    });
-   if(gt)label('BOLIDE   X',frame*.689,857,24,led,frame*.41);
-   if(vintage)label(wood?'ROSSO   /   19':'LOTUS   /   5',frame*.686,712,21,led,frame*.34);
+   if(gt&&W>1400)label('BOLIDE   X',frame*.689,857,24,led,frame*.41);
+   if(vintage&&W>1300)label(wood?'ROSSO   /   19':'LOTUS   /   5',frame*.686,712,21,led,frame*.34);
    c.restore();return
  }
  // Hands follow the rim. Sleeves reach from shoulder anchors to the rotating wrists.
- const anchor=gt?855:vintage?880:832,dir=bank;
+ const anchor=W<1000?(vintage?780:745):gt?855:vintage?880:832,dir=bank;
  c.translate(0,anchor);c.scale(unit,unit);
  function meter(x,y,R,value,end,ticks,txt,number){
    c.save();c.translate(x,y);
