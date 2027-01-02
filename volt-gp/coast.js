@@ -19,7 +19,7 @@ function roadSample(road,s,sign,side=3){
 // Civilian patrols follow the same lights and lanes as traffic until an
 // offence is actually seen. Speed traps work in both directions.
 const watchCar=i=>i%7===1;
-const pursuitLimit=220/3.6;
+const pursuitLimit=150/3.6;
 function cityFixtures(roads){
  const cameras=[],walks=[],crossings=[],rand=randomSource(21147);
  roads.forEach(({ps,width:w,city,name},index)=>{
@@ -50,7 +50,7 @@ function cityFixtures(roads){
  return {cameras,walks,crossings}
 }
 function roadsideCheck(r,x,z){
- if(r.v<120/3.6||r.sunk)return;
+ if(r.v<200/3.6||r.sunk)return;
  // Sweep the centre of the car across the camera plane. Merely driving
  // near a post, teleporting or going fast on a nearby street is legal.
  for(const a of r.region.cameras){
@@ -62,7 +62,7 @@ function roadsideCheck(r,x,z){
    if(Math.abs(side)>a.w||Math.abs(Math.cos(r.head-a.yaw))<.55)continue;
    if(r.lastTrap===a&&r.time-r.lastPhoto<2)continue;
    r.lastTrap=a;r.lastPhoto=r.time;
-   if(wanted(r)){r.notice='Камера · '+Math.round(r.v*3.6)+' км/ч';r.noticeUntil=r.time+3}
+   wanted(r,1);r.notice='Камера · '+Math.round(r.v*3.6)+' км/ч';r.noticeUntil=r.time+3
  }
 }
 function cameraAhead(r){
@@ -73,23 +73,6 @@ function cameraAhead(r){
    if(t>0&&t<best&&Math.abs(z*u-x*v)<a.w+3&&Math.abs(x*a.rz-z*a.rx)>.75)best=t
  }
  return best<=150?Math.ceil(best):0
-}
-function witnessed(r,x,z){
- for(const list of [r.traffic,r.cops,r.foreign])for(const a of list){
-   if(!a.watch&&!a.law)continue;
-   const dx=x-a.px,dz=z-a.pz,d=Math.hypot(dx,dz);
-   if(d>105||dx*Math.sin(a.head)-dz*Math.cos(a.head)<d*.37)continue;
-   // Segment versus the actual footprint of each building. A block
-   // separates two streets even when the vehicles are close on the map.
-   let clear=true;
-   for(const b of r.region.houses){
-     const tx=(b.x-a.px)/(dx||1e-8),tz=(b.z-a.pz)/(dz||1e-8);
-     const wx=b.w*.5/Math.abs(dx||1e-8),wz=b.d*.5/Math.abs(dz||1e-8);
-     if(Math.max(0,tx-wx,tz-wz)<Math.min(1,tx+wx,tz+wz)){clear=false;break}
-   }
-   if(clear)return a
- }
- return false
 }
 function stroll(p,time){
  const t=time-p.delay;
@@ -114,55 +97,106 @@ function stroll(p,time){
  p.phase=t*(p.crossing&&xdir?11.8:5.7*p.pace)+p.seed;
  p.onRoad=Math.abs(s)<p.w+.45;p.base=p.onRoad?.036:.13
 }
+// Navigate around the actual oriented footprint. Predict an obstruction
+// before reaching it, keep the same passing side, then ease back to the path.
+function clearance(p,c){
+ const m=streetSpecs[c.id-20],w=(m?.[9]||.985)+.39,l=(m?.[8]||2.42)+.38;
+ const sx=Math.sin(c.head),cz=Math.cos(c.head),x=p.x-c.px,z=p.z-c.pz;
+ const u=x*cz+z*sx,v=x*sx-z*cz;
+ return {w,l,sx,cz,u,v}
+}
 function updateWalkers(r,dt){
- const active=r.walkers,cars=[r,...r.bots];active.length=0;
+ const active=r.walkers;active.length=0;
+ const cars=[r,...r.bots,...r.traffic,...r.cops,...r.foreign].filter(c=>!c.sunk&&!c.dnf&&Math.abs(c.px-r.px)<255&&Math.abs(c.pz-r.pz)<255);
  for(const p of r.people){
-   const dx=p.mx-r.px,dz=p.mz-r.pz;
-   if(Math.abs(dx)>320||Math.abs(dz)>320)continue;
+   const dx=p.mx-r.px,dz=p.mz-r.pz,age=r.time-p.hit;
+   if(age<1.6){
+     const t=clamp(age/.59,0,1);
+     p.fall=easeHill(t);p.x=p.hx+p.fx*t*(2-t);p.z=p.hz+p.fz*t*(2-t);
+     p.base=.045;p.fade=clamp((1.6-age)/.43,0,1);
+     if(Math.hypot(p.x-r.px,p.z-r.pz)<211)active.push(p);
+     continue
+   }
+   if(age<17||Math.abs(dx)>320||Math.abs(dz)>320)continue;
+   p.fall=0;p.fade=1;
+   const lastX=p.x,lastZ=p.z,heading=p.head;
    stroll(p,r.clock20);
-   const u=p.x-r.px,v=p.z-r.pz;
+   const goalX=p.x,goalZ=p.z,u=p.x-r.px,v=p.z-r.pz;
    if(u*u+v*v>221*221)continue;
-   const impact=clamp(1-(r.time-p.hit)/2.3,0,1);
+   const obs=[];
    let ax=0,az=0,nearest=Infinity;
    for(const car of cars){
-     if(car.sunk||car.dnf||car.v<3)continue;
-     const x=p.x-car.px,z=p.z-car.pz,sn=Math.sin(car.head),cs=Math.cos(car.head);
-     const ahead=x*sn-z*cs,side=x*cs+z*sn;
-     if(ahead>0&&ahead<Math.min(nearest,32,car.v*1.3+3)&&Math.abs(side)<4.2){
-       nearest=ahead;const push=side>=0?1.65:-1.65;
-       ax=cs*push;az=sn*push
+     const x=p.x-car.px,z=p.z-car.pz;
+     if(Math.abs(x)>32||Math.abs(z)>32)continue;
+     const {sx,cz,u:side,v:ahead,w,l}=clearance(p,car);
+     const speed=car.v||0;
+     if(speed>=3){
+       // Leave player contact to the swept physics steps. A moving
+       // traffic car still has a solid footprint for people on foot.
+       if(car!==r&&Math.abs(side)<w+.6&&Math.abs(ahead)<l+1.5)obs.push(car);
+       if(ahead>0&&ahead<Math.min(nearest,32,speed*1.3+3)&&Math.abs(side)<w+2.9){
+         nearest=ahead;const push=side>=0?1.72:-1.72;
+         ax=cz*push;az=sx*push
+       }
+       continue
      }
+     if(Math.abs(side)>w+4.4||Math.abs(ahead)>l+4.4)continue;
+     obs.push(car);
+     const across=Math.sin(p.head-car.head),along=Math.cos(p.head-car.head);
+     const horizontal=Math.abs(across)>.707;
+     const forward=horizontal?side:ahead,limit=horizontal?w:l,ortho=horizontal?ahead:side,extent=horizontal?l:w;
+     if(Math.abs(ortho)>extent+.15)continue;
+     const aheadDist=forward*Math.sign(horizontal?across:along);
+     const strength=easeHill((limit+3.45-Math.abs(aheadDist))/3.45);
+     if(!strength)continue;
+     if(p.pass!==car||r.time-p.passing>.2){p.pass=car;p.side=ortho<0?-1:1}
+     p.passing=r.time;
+     const push=(p.side*(extent+.21)-ortho)*strength;
+     ax+=push*(horizontal?sx:cz);az+=push*(horizontal?-cz:sx)
    }
-   p.du+=clamp(ax-p.du,-dt*3.1,dt*3.1);p.dv+=clamp(az-p.dv,-dt*3.1,dt*3.1);
+   const step=dt*(nearest===Infinity?2.45:3.2);
+   p.du+=clamp(ax-p.du,-step,step);p.dv+=clamp(az-p.dv,-step,step);
    p.x+=p.du;p.z+=p.dv;
-   p.fright=Math.hypot(p.du,p.dv)*.55;p.stumble=Math.sin(impact*Math.PI*.85);
+   for(const car of obs){
+     const {sx,cz,u,v,w,l}=clearance(p,car);
+     if(Math.abs(u)>=w||Math.abs(v)>=l)continue;
+     const a=w-Math.abs(u),b=l-Math.abs(v);
+     if(a<b){p.x+=cz*Math.sign(u||1)*a;p.z+=sx*Math.sign(u||1)*a}
+     else{p.x+=sx*Math.sign(v||1)*b;p.z-=cz*Math.sign(v||1)*b}
+   }
+   p.du=p.x-goalX;p.dv=p.z-goalZ;
+   const dist=Math.hypot(p.x-lastX,p.z-lastZ);
+   if(dt&&dist<.62&&Number.isFinite(heading)){
+     const direction=dist>.002?Math.atan2(p.x-lastX,lastZ-p.z):heading;
+     p.head=heading+signed(direction-heading)*(1-Math.exp(-dt*13));
+     p.stride=(p.stride??p.phase)+Math.min(.46,dist*4.94);
+   }else p.stride=p.phase;
+   p.phase=p.stride;p.fright=nearest<Infinity?.78:0;p.stumble=0;
    active.push(p)
  }
 }
+function knockedDown(r,p,car){
+ if(r.time-p.hit<17)return;
+ p.hit=r.time;p.hx=p.x;p.hz=p.z;p.fall=0;p.fade=1;
+ p.stumble=p.fright=p.du=p.dv=0;p.phase??=0;p.head??=car.head;p.pass=null;
+ const travel=clamp((car.v||0)*.05,.36,2.1);
+ p.fx=Math.sin(car.head)*travel;p.fz=-Math.cos(car.head)*travel
+}
 function contactWalkers(r){
- if(r.sunk||r.v<1.6)return;
+ if(r.sunk||r.v<3)return;
  const sn=Math.sin(r.head),cs=Math.cos(r.head),spec=streetSpecs[r.id-20],w=(spec?.[9]||.94)+.21,l=spec?.[8]||2.26;
  for(const p of r.walkers){
    const x=p.x-r.px,z=p.z-r.pz;
-   if(Math.abs(x)>4||Math.abs(z)>4||r.time-p.hit<3)continue;
+   if(Math.abs(x)>4||Math.abs(z)>4||r.time-p.hit<17)continue;
    if(Math.abs(x*cs+z*sn)>w||Math.abs(x*sn-z*cs)>l+.18)continue;
-   p.hit=r.time;r.impact=Math.max(r.impact,.21);
+   knockedDown(r,p,r);r.impact=Math.max(r.impact,.21);
    if(r.online)r.walkHits.push(p.id);
-   const observer=witnessed(r,p.x,p.z),first=!r.heat;
-   if(observer&&wanted(r)){
-     // In a solo trip the reporting unit can immediately turn around.
-     // In a shared session street patrols remain under host control.
-     if(first&&observer.watch&&!r.online&&r.region.roads[observer.index]){
-       r.cops[0]={...observer,law:true,watch:false,brake:false,block:false};
-       const road=r.region.roads[observer.index];
-       observer.dist=observer.dist>720?6:1434;observer.sign=observer.dist===6?1:-1;
-       Object.assign(observer,roadSample(road,observer.dist,observer.sign),{v:12,hold:0,lock:0,dents:null})
-     }
-     r.notice='Патруль заметил наезд';r.noticeUntil=r.time+3
+   r.incidents.add(p.id);
+   if(r.incidents.size>=3&&wanted(r,2)){
+     r.notice='Погоня · усиленный патруль';r.noticeUntil=r.time+3
    }
  }
 }
-
 function populate(r,level){
  const seed=randomSource(3694);
  r.traffic=Array.from({length:[16,34,54][level]||34},(_,i)=>{
@@ -220,7 +254,7 @@ function updateTraffic(r,dt){
    if(a.index<14&&(a.dist<0||a.dist>1440)){a.sign=a.dist<0?1:-1;a.dist=clamp(a.dist,0,1440)}
    const p=roadSample(r.region.roads[a.index],a.dist,a.sign);
    a.head=signed(a.head+clamp(signed(p.head-a.head),-dt*2.9,dt*2.9));
-   const blend=1-Math.exp(-dt*9);
+   const blend=1-Math.exp(-dt*(a.recover>r.time?0:a.recover>r.time-2?1.8:9));
    a.px=mix(a.px+v*Math.sin(a.head),p.px,blend);
    a.pz=mix(a.pz-v*Math.cos(a.head),p.pz,blend)
  }
@@ -229,6 +263,7 @@ function initTraffic(r){
  r.clock20=0;r.simWait=0;r.fallen=new Map();r.cops=[];r.foreign=[];r.breaks=[];r.hits=[];
  r.heat=0;r.hiddenTime=0;r.sunk=0;r.nextAlert=0;r.chase=0;
  r.dents=(typeof profile==='undefined'?null:profile.dents?.[r.id])?.slice()||[0,0,0,0];
+ r.incidents=new Set();r.puncture=0;r.strip=null;
  r.people=r.region.walks.map(p=>({...p,ox:p.x,oz:p.z,mx:p.x+(p.crossing?0:95*p.rz),mz:p.z-(p.crossing?0:95*p.rx),du:0,dv:0,hit:-99}));
  r.walkers=[];r.walkHits=[];r.lastPhoto=-10;
  populate(r,typeof profile==='undefined'?1:profile.traffic)
@@ -239,7 +274,7 @@ function hitPanel(r,nx,nz,speed){
  const side=nx*Math.cos(r.head)+nz*Math.sin(r.head),front=nx*Math.sin(r.head)-nz*Math.cos(r.head);
  const i=Math.abs(side)>Math.abs(front)?side>0?3:1:front>0?2:0;
  const prior=r.dents[i];
- r.dents[i]=Math.min(1,prior+(speed-2.6)*((r.watch||r.law) ? .041 : .031)*(1-prior*.73));
+ r.dents[i]=Math.min(1,prior+(speed-2.6)*((r.watch||r.law) ? .041 : .031)*(1-prior*.73)*(r.armored?.31:1));
  if(r.free&&typeof profile!=='undefined'&&prior!==r.dents[i]){
    profile.dents[r.id]=r.dents.slice();save()
  }
@@ -252,20 +287,52 @@ function addPatrol(r){
  const d=block?0:n%2?3:-3;
  r.cops.push({id:26,law:true,block,px:lane.x+d*Math.cos(head),pz:lane.z+d*Math.sin(head),head:block?head+Math.PI/2:head,s:0,v:block?0:25})
 }
-function wanted(r){
- if(r.sunk||r.heat&&r.time<r.nextAlert)return false;
- r.heat=Math.min(3,r.heat+1);r.hiddenTime=0;r.nextAlert=r.time+2;
+function wanted(r,level=1){
+ if(r.sunk||r.heat>=level)return false;
+ r.heat=level;r.hiddenTime=0;r.chase=0;
  while(r.cops.length<[0,1,2,4][r.heat])addPatrol(r);
+ r.cops.forEach((car,i)=>{car.armored=level===3||level===2&&i===1});
+ if(level===3)layStrip(r);
  return true
 }
+function layStrip(r){
+ // Follow the current road's arc to keep a roadblock on the tarmac.
+ const rad=r.region.near(r.px,r.pz,true),road=r.region.roads.find(a=>a.name===rad.name);
+ let index=0,dist=Infinity;
+ road.ps.forEach((p,j)=>{const d=(p.x-r.px)**2+(p.z-r.pz)**2;if(d<dist){dist=d;index=j}});
+ const dir=Math.cos(road.ps[index].yaw-r.head)>=0?1:-1;
+ let p=road.ps[index+dir*27];
+ if(!p){
+   const target=r.region.near(r.px+Math.sin(r.head)*165,r.pz-Math.cos(r.head)*165,true);
+   const yaw=target.yaw;p={...target,rx:Math.cos(yaw),rz:Math.sin(yaw)}
+ }
+ const w=road.width;
+ r.strip={x:p.x,z:p.z,rx:p.rx,rz:p.rz,width:w*.72,at:r.time};
+ const block=r.cops[3];
+ Object.assign(block,{px:p.x+p.rx*(w-1.6),pz:p.z+p.rz*(w-1.6),head:p.yaw+Math.PI/2,block:true,v:0});
+ r.nextStrip=r.time+23
+}
+function checkStrip(r,oldX,oldZ){
+ if(!r.strip||r.sunk||r.heat!==3)return;
+ const {x,z,rx,rz,width}=r.strip;
+ const dx=r.px-x,dz=r.pz-z,across=dx*rx+dz*rz,along=dx*rz-dz*rx;
+ const before=(oldX-x)*rz-(oldZ-z)*rx;
+ if(Math.abs(across)<width+.82&&(Math.abs(along)<.8||before*along<0&&Math.abs(before)<3)){
+   r.strip=null;r.puncture=r.time+5;r.v*=.54;r.impact=.38;
+   r.notice='Шипы · сцепление снижено на 5 с';r.noticeUntil=r.time+5
+ }
+}
+function endChase(r){
+ r.cops=[];r.heat=r.chase=r.hiddenTime=0;r.strip=null;r.incidents.clear()
+}
 function updatePatrol(r,dt){
- // Only witnessed pedestrian incidents and roadside cameras start pursuits.
+ if(r.heat===3&&r.time>r.nextStrip&&(!r.strip||Math.hypot(r.px-r.strip.x,r.pz-r.strip.z)>210))layStrip(r);
  if(!r.heat)return;
  let seen=false;
  for(const [i,a] of r.cops.entries()){
    const d=streetDist(r,a);
    if(d<155)seen=true;
-   if(a.block&&d<14)a.block=false;
+   if(a.block&&(d<12||r.time>r.nextStrip-12))a.block=false;
    if(a.block)continue;
    const lane=r.region.near(a.px,a.pz);
    // Close on the projected rear quarter instead of orbiting the target.
@@ -308,8 +375,7 @@ function updatePatrol(r,dt){
  }
  r.hiddenTime=seen?0:r.hiddenTime+dt;
  r.chase+=dt;
- if(r.chase>25&&seen&&r.heat<3){wanted(r);r.chase=0}
- if(r.hiddenTime>=30){r.cops=[];r.heat=r.chase=r.hiddenTime=0;r.nextAlert=r.time+5}
+ if(r.hiddenTime>=30)endChase(r);
 }
 function collideStreet(r,a){
  const x=r.px-a.px,z=r.pz-a.pz,d=Math.hypot(x,z);
@@ -326,15 +392,25 @@ function collideStreet(r,a){
    if(overlap<=0)return;
    if(overlap<depth){depth=overlap;nx=u*Math.sign(dot||1);nz=v*Math.sign(dot||1)}
  }
- const force=Math.max(0,((a.v*B.dx-r.ax)*nx+(a.v*B.dz-r.az)*nz));
- r.px+=nx*(depth+.008);r.pz+=nz*(depth+.008);
+ const force=Math.max(0,(a.v*B.dx+(a.pushX||0)-r.ax)*nx+(a.v*B.dz+(a.pushZ||0)-r.az)*nz);
+ const share=a.armored?.24:a.block?.29:.56;
+ const shift=depth+.002;
+ r.px+=nx*shift*(1-share);r.pz+=nz*shift*(1-share);
+ a.px-=nx*shift*share;a.pz-=nz*shift*share;
+ a.recover=r.time+.52;
+ if((a.watch||a.law)&&force>2.6&&-(r.ax*nx+r.az*nz)>2.5&&wanted(r,3)){
+   r.notice='Таран полиции · дорожные шипы';r.noticeUntil=r.time+3
+ }
  if(force>1&&!(a.lock>r.time)){
-   r.v=Math.max(0,r.v-force*.53);r.spin+=clamp((nx*A.dz-nz*A.dx)*force*.053,-1.47,1.47);
+   const push=clamp(force*share*1.07,0,34);
+   a.pushX=-nx*push;a.pushZ=-nz*push;
+   a.turnHit=clamp((nx*B.dz-nz*B.dx)*force*.046,-1.7,1.7);
+   r.v=Math.max(0,r.v-force*(1-share));r.spin+=clamp((nx*A.dz-nz*A.dx)*force*.053,-1.47,1.47);
    r.impact=Math.min(1,force/33);a.lock=r.time+.49;
    hitPanel(r,nx,nz,force);
    if(a.law||a.watch)hitPanel(a,-nx,-nz,force);
    if(!a.law){
-     a.hold=r.time+2;a.v=0;
+     a.hold=r.time+.72;a.v*=.54;
      if(r.online&&!r.host)r.hits.push(a.i)
    }else a.v*=.34
  }
@@ -369,10 +445,16 @@ function trafficTick(r,dt){
  }
  contactWalkers(r);
  for(const group of [r.traffic,r.cops,r.foreign])for(const a of group){
-   if(a.tx!=null){
+   if(a.tx!=null&&!(a.recover>r.time)){
      a.px=mix(a.px+a.v*Math.sin(a.head)*dt,a.tx,dt*10);
      a.pz=mix(a.pz-a.v*Math.cos(a.head)*dt,a.tz,dt*10);
      a.head=signed(a.head+signed(a.target-a.head)*dt*11);a.s+=a.v*dt
+   }
+   if(a.recover>r.time-1.3){
+     const drag=Math.exp(-dt*3.7);
+     a.px+=(a.pushX||0)*dt;a.pz+=(a.pushZ||0)*dt;
+     a.head=signed(a.head+(a.turnHit||0)*dt);
+     a.pushX=(a.pushX||0)*drag;a.pushZ=(a.pushZ||0)*drag;a.turnHit=(a.turnHit||0)*drag
    }
    if(!r.sunk)collideStreet(r,a)
  }
@@ -380,7 +462,7 @@ function trafficTick(r,dt){
 function trafficPacket(r){
  const pack=o=>[o.id,Math.round(o.px*10),Math.round(o.pz*10),Math.round(o.head*100),Math.round(o.v*10),+!!o.brake,+!!o.block];
  const data={c:r.cops.map(pack),d:r.dents,b:r.breaks.splice(0,12),h:r.hits.splice(0,12),w:!!r.sunk};
- data.cd=r.cops.map(a=>a.dents||null);
+ data.armor=r.cops.map(a=>!!a.armored);data.cd=r.cops.map(a=>a.dents||null);
  if(r.walkHits.length)data.walk=r.walkHits.splice(0,8);
  if(r.host&&!(r.lastCars>r.time-.099)){
    data.pd=r.traffic.filter(a=>a.watch).map(a=>a.dents||null);
@@ -396,7 +478,7 @@ function receiveTraffic(r,m){
    rows.forEach(([id,x,z,ang,v,br,bl],i)=>{
      const tx=clamp(x/10,-3250,3250),tz=clamp(z/10,-2580,2340),target=signed(ang*.01);
      const o=list[i]??={s:0,i};
-     if(o.id!==id||Math.hypot(o.px-tx,o.pz-tz)>15)Object.assign(o,{px:tx,pz:tz,head:target});
+     if(o.id!==id||Math.hypot(o.px-tx,o.pz-tz)>45&&!(o.recover>r.time-1))Object.assign(o,{px:tx,pz:tz,head:target});
      Object.assign(o,{id,tx,tz,target,v:clamp(v/10,0,law?pursuitLimit:56),brake:!!br,block:!!bl,law,watch:!law&&watchCar(i)})
    })
  }
@@ -409,13 +491,14 @@ function receiveTraffic(r,m){
      else if(Array.isArray(row)&&row.length===4&&row.every(Number.isFinite))a.dents=row.map(k=>clamp(k,0,1))
    })
  };
- applyDamage(r.foreign,m.cd);
+ applyDamage(r.foreign,m.cd);r.foreign.forEach((a,i)=>a.armored=m.armor?.[i]===true);
  if(!r.host)applyDamage(r.traffic.filter(a=>a.watch),m.pd);
- if(Array.isArray(m.walk))for(const id of m.walk.slice(0,8))if(Number.isInteger(id)&&r.people[id])r.people[id].hit=r.time;
+ if(Array.isArray(m.walk))for(const id of m.walk.slice(0,8))if(Number.isInteger(id)&&r.people[id])knockedDown(r,r.people[id],r.bots[0]);
  const o=r.bots[0];o.sunk=!!m.w;
  if(Array.isArray(m.d)&&m.d.length===4&&m.d.every(Number.isFinite))o.dents=m.d.map(x=>clamp(x,0,1));
- if(Array.isArray(m.b))for(const i of m.b.slice(0,12)){
-   if(Number.isInteger(i)&&i>=0&&i<r.region.trees.length+r.region.lamps.length&&!r.fallen.has(i))r.fallen.set(i,{time:r.time,dir:o.head})
+ if(Array.isArray(m.b))for(const row of m.b.slice(0,12)){
+   const [i,dir,speed]=Array.isArray(row)&&row.length===3&&row.every(Number.isFinite)?row:[row,o.head,35];
+   if(Number.isInteger(i)&&i>=0&&i<r.region.trees.length+r.region.lamps.length&&!r.fallen.has(i))r.fallen.set(i,{time:r.time,dir:signed(dir),speed:clamp(speed,0,125)})
  }
  if(r.host&&Array.isArray(m.h))for(const i of m.h.slice(0,12)){
    const a=Number.isInteger(i)&&r.traffic[i];if(a&&streetDist(a,o)<30){
@@ -651,7 +734,8 @@ class Cruise extends Race{
    this.hand=hand;
    this.steer+=(steer-this.steer)*(1-Math.exp(-dt*7.7));
    const sideways=hand&&speed>.39&&!rev;
-   const grip=cfg[6]*(this.dirt?.72:this.surface==='mud'?.57:this.surface?.79:1);
+   const flat=this.time<this.puncture;
+   const grip=cfg[6]*(flat?.48:1)*(this.dirt?.72:this.surface==='mud'?.57:this.surface?.79:1);
    if(this.surface)force-=(this.surface==='mud'?.149:.066)*this.v;
    const turn=dir*this.steer*Math.min(this.v*.157,2.13,42*grip/(this.v+6))*(sideways?1.69:1);
    this.spin+=(turn-this.spin)*(1-Math.exp(-dt*(hand?6.5:9)));
@@ -662,6 +746,7 @@ class Cruise extends Race{
    const slope=(altitude(this.px+sn*3,this.pz-cs*3)-this.y)/3;
    force-=slope*dir*8.6+Math.abs(this.slip)*this.v*.087;
    if(hand)force-=drive&&Math.abs(this.steer)>.2?4.7:15;
+   if(flat)force-=this.v*.25+Math.max(0,force)*.65;
    if(this.dirt)force-=.9+this.v*.157;
    if(!drive&&!stop&&this.v<.4)force=-4;
    this.v=clamp(this.v+force*dt,0,rev?12:top+cfg.power*1.17);
@@ -669,9 +754,9 @@ class Cruise extends Race{
    this.ax=sn*this.v*dir;this.az=-cs*this.v*dir;
    const oldX=this.px,oldZ=this.pz;
    this.px+=dt*this.ax;this.pz+=dt*this.az;
-   roadsideCheck(this,oldX,oldZ);
+   roadsideCheck(this,oldX,oldZ);checkStrip(this,oldX,oldZ);
    if(this.pz>=2346){
-     this.sunk=this.time+3;this.halt();this.pz=2346;this.heat=this.hiddenTime=this.chase=0;this.cops=[];this.sliding=false;
+     this.sunk=this.time+3;this.halt();this.pz=2346;endChase(this);this.puncture=0;this.sliding=false;
      this.combo=0;this.finishSlide();this.where();return
    }
    trafficTick(this,dt);this.contactsFree();this.where();
@@ -707,7 +792,9 @@ class Cruise extends Race{
        const d=Math.hypot(x,z)||.01;
        if(d>=1.38||this.fallen.has(b.uid))continue;
        if(this.v*3.6>=(b.lamp?70:120)){
-         this.fallen.set(b.uid,{time:this.time,dir:this.head+this.slip});if(this.online)this.breaks.push(b.uid);
+         const dir=Math.atan2(this.ax-x/d*this.v*.31,this.v*.31*z/d-this.az);
+         this.fallen.set(b.uid,{time:this.time,dir,speed:this.v});
+         if(this.online)this.breaks.push([b.uid,dir,this.v]);
          hitPanel(this,x/d,z/d,this.v*(b.lamp?.35:.55));
          this.v*=b.lamp?.91:.79;this.impact=.64
        }else bump(x*(1.38/d-1),z*(1.38/d-1))
@@ -720,16 +807,40 @@ class Cruise extends Race{
    }
  }
 }
-let atlasBase;
+let atlasBase,atlasRows;
 const pxMap=x=>(x+3400)/5,pzMap=z=>(z+2780)/5;
+// Build the same atlas in small batches between frames. If the driver
+// opens the map early, finish the partially built image only once.
 function coastAtlas(){
- if(atlasBase)return atlasBase;
+ if(!atlasBase){
+   atlasRows??=buildAtlas();
+   while(!atlasRows.next().done){}
+   atlasRows=null
+ }
+ return atlasBase
+}
+function warmAtlas(){
+ if(atlasBase||!window.requestIdleCallback)return;
+ window.requestIdleCallback(deadline=>{
+   if(atlasBase||state!=='menu')return;
+   atlasRows??=buildAtlas();
+   const begin=performance.now();
+   if(deadline.timeRemaining()>1)do{
+     if(atlasRows.next().done){atlasRows=null;return}
+   }while(deadline.timeRemaining()>2&&performance.now()-begin<5);
+   warmAtlas()
+ })
+}
+function* buildAtlas(){
  const c=canvas(1360,1080),base=canvas(680,540),a=base.createImageData(680,540),r=coastData(),rnd=randomSource(19);
- for(let y=0;y<540;y++)for(let i=0;i<680;i++){
+ for(let y=0;y<540;y++){
+  if(y%6===0)yield;
+  for(let i=0;i<680;i++){
    const x=i*10-3400,z=y*10-2780,h=altitude(x,z),k=4*(i+y*680);
    const v=clamp(1.7*(altitude(x+8,z+8)-h),-16,23)+rnd()*4;
    const sea=z>2340,s=sea?0:Math.min(1,h/275),edge=wrap(h,24)<1.4&&h>1?6:0;
    a.data[k]=sea?13:29+39*s+v+edge;a.data[k+1]=sea?88:63+18*s+v+edge;a.data[k+2]=sea?119:68+29*s+v+edge;a.data[k+3]=255
+ }
  }
  base.putImageData(a,0,0);c.drawImage(base.canvas,0,0,1360,1080);
  c.fillStyle='#192e3c88';
@@ -789,6 +900,7 @@ function coastMap(r){
  };
  for(const a of r.region.cameras)if(Math.hypot(a.cx-r.px,a.cz-r.pz)<480)radarMark(c,433+(a.cx-r.px)*k/5,321+(a.cz-r.pz)*k/5,19);
  for(const a of r.traffic)if(a.watch&&streetDist(a,r)<340)mapDot(c,433+(a.px-r.px)*k/5,321+(a.pz-r.pz)*k/5,20,'#5caaff',a.head);
+ if(r.strip)marker(r.strip.x,r.strip.z,'#ff4538',null);
  const o=r.bots[0];if(o&&!o.dnf)marker(o.px,o.pz,'#3fefff',o.head);
  for(const a of [...r.cops,...r.foreign])marker(a.px,a.pz,Math.floor(r.time*4)%2?'#217bff':'#ff3153',a.head);
  for(const i of [1,6,7,8,9,10]){
@@ -896,7 +1008,8 @@ function coastHud(r){
  if(r.surface&&!info)info=r.surface==='mud'?'Грязь · скользко':'Гравий';
  const radar=cameraAhead(r);
  if(r.time<r.noticeUntil)info=r.notice;
- else if(radar)info='Камера через '+radar+' м · 120 км/ч';
+ else if(r.strip&&Math.hypot(r.px-r.strip.x,r.pz-r.strip.z)<190)info='Шипы · '+distanceTo(r,r.strip.x,r.strip.z);
+ else if(radar)info='Камера через '+radar+' м · 200 км/ч';
  $('hint').textContent=r.sunk?'Возврат к ближайшей точке':info
 }
 function receiveTrip(q,m){
@@ -922,13 +1035,17 @@ const jackets=['#e64538','#2674bb','#edaf30','#1aa38f','#732e57','#ede9df','#273
 const complexions=['#c6855e','#f2bb8a','#8e563e','#6b402d','#efc2a4'];
 function walkerPose(p,part){
  const sn=Math.sin(p.head),cs=Math.cos(p.head),size=p.size;
- const point=(x,y,z)=>[p.x+size*(x*cs+z*sn),p.base+size*y,p.z+size*(x*sn-z*cs)];
+ const angle=(p.fall||0)*1.566,co=Math.cos(angle),si=Math.sin(angle);
+ const point=(x,y,z)=>{
+   const flat=z*co+(y-.5)*si;
+   return [p.x+size*(x*cs+flat*sn),p.base+size*(y*co+(.19-z)*si),p.z+size*(x*sn-flat*cs)]
+ };
  const skin=complexions[p.skin],top=jackets[p.coat],jeans=['#202735','#354263','#88765e','#1c3244'][p.style%4];
- const wave=Math.sin(p.phase),bend=p.stumble,raise=p.fright;
+ const wave=Math.sin(p.phase)*(1-p.fall),bend=p.stumble,raise=p.fright*(1-p.fall);
  const hips=.939+.031*Math.cos(2*p.phase)-.46*bend;
  const shoulder=hips+.449-.157*bend,lean=.044+raise*.074+.246*bend;
  const hair=['#34251e','#27202a','#8b5936','#362722','#bc884d','#201c1a'][p.style];
- const limb=(from,to,r,c,depth=1)=>part(point(...from),point(...to),r*size,c,depth);
+ const limb=(from,to,r,c,depth=1,shape='limb')=>part(point(...from),point(...to),r*size,c,depth,shape,p.fade);
  for(const d of [-1,1]){
    const swing=wave*d,up=Math.max(0,Math.cos(p.phase)*d);
    const knee=[d*.106,hips*.55,.184*swing+.11*up+.33*bend],ankle=[d*.118,.096+.135*up,.331*swing-.06*up];
@@ -942,14 +1059,20 @@ function walkerPose(p,part){
    limb(wrist,[wrist[0],wrist[1]-.064,wrist[2]+.024],.049,skin)
  }
  limb([0,hips-.034,0],[0,hips+.067,0],.18,jeans,.69);
- limb([0,hips+.046,0],[0,shoulder-.045,lean],.213,top,.69);
+ limb([0,hips+.046,0],[0,shoulder-.045,lean],.214,top,.72,'shirt');
  if(p.style===1||p.style===5)limb([0,hips+.18,-.125],[0,shoulder-.039,lean-.17],.144,'#30354b',.72);
  limb([0,shoulder+.013,lean],[0,shoulder+.153,lean],.073,skin);
  const head=shoulder+.218;
- limb([0,head-.046,lean+.014],[0,head+.046,lean+.008],.124,skin);
+ limb([0,head-.046,lean+.014],[0,head+.046,lean+.008],.122,skin,1,'head');
  limb([0,head+.058,lean-.011],[0,head+.108,lean-.014],.129,p.style===2?top:hair);
  if(p.style===2)limb([0,head+.076,lean+.087],[0,head+.08,lean+.16],.074,top,.29);
  if(p.style===3)limb([0,head+.05,lean-.087],[0,head-.155,lean-.11],.099,hair);
+ for(const d of [-1,1]){
+   limb([.109*d,head-.019,lean+.013],[.111*d,head+.019,lean+.009],.027,skin,.72,'head');
+   limb([.039*d,head+.012,lean+.117],[.055*d,head+.012,lean+.109],.012,'#221b19',.87,'head');
+   limb([.013*d,shoulder-.078,lean+.119],[.131*d,shoulder+.013,lean+.103],.018,p.style%2?'#ebe4d9':'#37445b');
+   limb([.145*d,shoulder-.015,lean],[.211*d,shoulder-.061,lean],.079,top)
+ }
  limb([0,head-.018,lean+.125],[0,head-.034,lean+.142],.025,skin)
 }
 function radarSign(){
@@ -958,8 +1081,22 @@ function radarSign(){
  c.fillStyle='#182331';c.fillRect(6,6,244,308);
  c.fillStyle='#ec332e';c.beginPath();c.arc(128,126,112,0,tau);c.fill();
  c.fillStyle='#faf8f2';c.beginPath();c.arc(128,126,93,0,tau);c.fill();
- c.textAlign='center';c.textBaseline='middle';c.fillStyle='#141e25';c.font='900 92px Arial';c.fillText('120',128,132,180);
+ c.textAlign='center';c.textBaseline='middle';c.fillStyle='#141e25';c.font='900 92px Arial';c.fillText('200',128,132,180);
  c.fillStyle='#ffcf42';c.fillRect(82,256,92,47);c.fillRect(93,247,26,10);
  c.fillStyle='#182331';c.beginPath();c.arc(136,279,18,0,tau);c.fill();
  return c.canvas
+}
+
+// The pole pivots as one rigid assembly. A broken tree carries part of the
+// impact velocity; after landing its base skids with exponential drag.
+function fallPose(a,event,time){
+ const t=Math.max(0,time-event.time),lamp=!!a.lamp,v=event.speed||35,dir=event.dir;
+ const dur=lamp?.64:clamp(.97-v*.008,.43,.78),u=Math.min(1,t/dur);
+ const flight=lamp?0:Math.min(1,t/.76);
+ const travel=lamp?0:v*.37*(1-Math.exp(-t*1.68));
+ const x=a.x+Math.sin(dir)*travel,z=a.z-Math.cos(dir)*travel;
+ const rise=lamp?0:Math.min(2.1,v*.031)*4*flight*(1-flight);
+ const bounce=t>dur?.14*Math.abs(Math.sin((t-dur)*11))*Math.exp(-5*(t-dur)):0;
+ const angle=(lamp?u*(.24+.76*u):u*(1.36-.36*u))*1.554-bounce;
+ return {x,z,y:altitude(x,z)+.07+rise+bounce*.38,angle,dir,settled:t>(lamp?1.6:3.4)}
 }

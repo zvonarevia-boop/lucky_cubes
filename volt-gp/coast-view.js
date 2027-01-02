@@ -316,11 +316,12 @@ function buildCoast(view,r){
  const animateFalls=(r)=>{
    for(const [uid,event] of r.fallen){
      if(event.settled)continue;
-     const age=(r.time-event.time)/.77,k=Math.min(1,age*age);
+
      const tree=uid<pines.length,index=tree?uid:uid-pines.length;
      const a=tree?pines[index]:data.lamps[index];
-     base.position.set(a.x,a.y||0,a.z);
-     base.quaternion.setFromAxisAngle(new T.Vector3(-Math.cos(event.dir),0,-Math.sin(event.dir)),k*1.545);
+     const pose=fallPose(a,event,r.time);
+     base.position.set(pose.x,pose.y,pose.z);
+     base.quaternion.setFromAxisAngle(new T.Vector3(-Math.cos(event.dir),0,-Math.sin(event.dir)),pose.angle);
      base.updateMatrix();
      const apply=(m,x,y,rot,w,h,d)=>{
        fall.position.set(x*Math.cos(rot),y,-x*Math.sin(rot));fall.rotation.set(0,rot,0);fall.scale.set(w,h,d);fall.updateMatrix();
@@ -328,10 +329,10 @@ function buildCoast(view,r){
      };
      if(tree)apply(forest,0,0,a.rot,a.h,a.h,a.h);
      else sleeves.forEach(([x,y,w,h,d],j)=>apply(uprights[j],x,y,-a.yaw,w,h,d));
-     if(k>=1)event.settled=true
+     if(pose.settled)event.settled=true
    }
  };
- const showTraffic=cityFleet(root),showPeople=buildWalkers(root),wind=fine?grassWind(root,data,waves,ultra):null;
+ const showStrip=spikeTrap(root),showTraffic=cityFleet(root),showPeople=buildWalkers(root),wind=fine?grassWind(root,data,waves,ultra):null;
  const {positions,colours}=treeShape(circuits[0],fine?1:0,1);
  const g=new T.BufferGeometry();
  g.setAttribute('position',new T.BufferAttribute(positions,3));
@@ -356,7 +357,7 @@ function buildCoast(view,r){
  let broken=0,tx=-5e4,tz=0,wheel=0,last=0;
  root.userData.update=(r,cam)=>{
    sky.position.copy(cam.position);sky.position.y+=914;waves.value=r.time;
-   showTraffic(r,view);showPeople(r);animateFalls(r);wind?.(r);
+   showStrip(r.strip);showTraffic(r,view);showPeople(r);animateFalls(r);wind?.(r);
    for(const {axis,j,b} of signalSets)b.material.color.set(lightPhase(r.clock20,axis)===j?[0xff163c,0xffbd18,0x19ff8a][j]:0x242b2f);
    if((r.px-tx)**2+(r.pz-tz)**2>64||broken!==r.fallen.size){
      tx=r.px;tz=r.pz;broken=r.fallen.size;local.count=0;
@@ -449,7 +450,7 @@ function coastDrive(v,r,brake,high){
    car.visible=!o.dnf&&Math.hypot(o.px-r.px,o.pz-r.pz)<950;
    if(car.visible){portPose(car,o,o.brake,r.time);dentMesh(car,o);if(o.sunk)car.visible=false}
  });
- const dist=(far?10.3:r.id===24?8.1:r.id>=20?7.14:6.42)+r.v*.006,yaw=r.head+(inside?0:r.slip*.68);
+ const dist=(far?10.3:r.id===24?8.1:r.id>=20?7.14:6.42)+r.v*.006,yaw=r.head+(inside?0:r.slip*.68+(v.orbit||0));
  const sn=Math.sin(yaw),cs=Math.cos(yaw);
  c.clearViewOffset();c.fov=(inside?71:far?56:53)+r.v*.066+(r.boosting?5:0);
  c.near=inside?r.id===17?1.19:r.id===8?.54:.65:.09;
@@ -457,6 +458,7 @@ function coastDrive(v,r,brake,high){
  if(inside)c.position.set(r.px,r.y+cockpits[r.id][0],r.pz);
  else c.position.set(x,Math.max(altitude(x,z)+1.2,r.y+(far?3.7:r.id>=20?2.74:2.33)-Math.sin(pitch)*dist),z);
  c.rotation.set(pitch-(inside?.112:far?.211:.163),-yaw,-r.steer*r.v*.00034,'YXZ');
+ if(v.orbit&&!inside)c.lookAt(r.px,r.y+(r.id>=20?.84:.56),r.pz);
  c.updateProjectionMatrix();
  v.sun.target.position.copy(v.hero.position);
  v.sun.position.set(r.px+68,r.y+87,r.pz+49);
@@ -474,7 +476,7 @@ function coastDrive(v,r,brake,high){
  if(inside)rearCameras(v,r,v.hero.position)
 }
 
-// Body deformation is local to the free-drive meshes. Wheel hubs, the camera,
+// Work on the local mesh only. Race damage is transient. Wheel hubs, the camera,
 // spray particles, ground lighting and shadows keep their original transforms.
 const panelBase=new WeakMap();
 function dentMesh(car,o){
@@ -486,6 +488,7 @@ function dentMesh(car,o){
    const g=mesh.geometry,p=g.attributes.position;
    if(!panelBase.has(g)){if(!D.some(Boolean))continue;panelBase.set(g,p.array.slice())}
    const src=panelBase.get(g),city=streetSpecs[o.id-20],L=city?.[8]||(o.id===8?2.08:2.44),W=city?.[9]||.87;
+   if(!D.some(Boolean)){p.array.set(src);p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();continue}
    // Rebuild from the pristine panel on every change. Compress metal
    // along the contact normal and raise two creases around the impact.
    for(let j=g.userData.bodyStart||0;j<p.count;j++){
@@ -495,6 +498,7 @@ function dentMesh(car,o){
      const door=.84+.16*Math.cos(z*10+8*y),fold=Math.sin(v*27+u*2.7+.3);
      const cap=easeHill((y-.18)*2.5),bend=end*cap*(.092+.098*fold+.045*Math.cos(8*x));
      const side=flank*(.65+.35*Math.sin(5.2*y-1.42));
+     if(!side&&!end){p.setXYZ(j,x,y,z);continue}
      p.setXYZ(j,x-Math.sign(x)*side*.39*door,
        Math.max(.02,y+bend+side*.109*Math.sin(9*z+4*y)),z-Math.sign(z)*end*L*(.207+.032*fold+.023*Math.cos(x*7)))
    }
@@ -503,30 +507,59 @@ function dentMesh(car,o){
 }
 // One reusable batch for all nearby moving limbs, one for contact shadows.
 function buildWalkers(root){
- const capacity=96,parts=new T.InstancedMesh(new T.SphereGeometry(1,9,7),new T.MeshStandardMaterial({roughness:.83}),capacity*24);
+ const capacity=96,ob=new T.Object3D(),dir=new T.Vector3(),up=new T.Vector3(0,1,0),tint=new T.Color();
+ const profile=(list,n=10)=>new T.LatheGeometry(list.map(([y,w])=>new T.Vector2(w,y)),n);
+ const limbShape=profile([[-1,0],[-.93,.62],[-.62,.76],[.26,.94],[.76,1],[.95,.75],[1,0]],8);
+ const torso=profile([[-1,0],[-.92,.88],[-.58,.85],[-.07,.83],[.48,1.05],[.79,1.02],[.95,.74],[1,.28],[1,0]],14);
+ const skull=profile([[-1,0],[-.86,.52],[-.36,.93],[.16,1],[.63,.88],[.94,.52],[1,0]],12);
+ const batch=(g,n,name)=>{
+   const m=new T.InstancedMesh(g,new T.MeshStandardMaterial({roughness:.82}),capacity*n);
+   m.name=name;m.frustumCulled=false;m.receiveShadow=m.castShadow=true;m.setColorAt(0,tint);
+   m.instanceMatrix.setUsage(T.DynamicDrawUsage);m.instanceColor.setUsage(T.DynamicDrawUsage);root.add(m);return m
+ };
+ const parts=batch(limbShape,28,'Pedestrians'),shirts=batch(torso,1,'Jackets'),heads=batch(skull,6,'Faces');
  const shade=new T.InstancedMesh(new T.CircleGeometry(1,15).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0x101626,opacity:.32,transparent:true,depthWrite:false}),capacity);
- const ob=new T.Object3D(),dir=new T.Vector3(),up=new T.Vector3(0,1,0),tint=new T.Color();
- parts.name='Pedestrians';parts.frustumCulled=shade.frustumCulled=false;
- parts.receiveShadow=parts.castShadow=true;parts.setColorAt(0,tint);
- parts.instanceMatrix.setUsage(T.DynamicDrawUsage);parts.instanceColor.setUsage(T.DynamicDrawUsage);
- root.add(shade,parts);
- const limb=(a,b,r,col,d)=>{
+ shade.frustumCulled=false;root.add(shade);
+ let facing=0;
+ const limb=(a,b,r,col,d,shape)=>{
+   const m=shape==='shirt'?shirts:shape==='head'?heads:parts;
    dir.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const length=dir.length();
    ob.position.set((a[0]+b[0])*.5,(a[1]+b[1])*.5,(a[2]+b[2])*.5);
-   ob.scale.set(r,length*.5+r*.79,r*d);ob.quaternion.setFromUnitVectors(up,dir.normalize());ob.updateMatrix();
-   parts.setColorAt(parts.count,tint.set(col));parts.setMatrixAt(parts.count++,ob.matrix)
+   ob.scale.set(r,length*.5+r*.95,r*d);ob.quaternion.setFromUnitVectors(up,dir.normalize());
+   if(d!==1)ob.rotateY(-facing);ob.updateMatrix();
+   m.setColorAt(m.count,tint.set(col));m.setMatrixAt(m.count++,ob.matrix)
  };
  return r=>{
-   parts.count=shade.count=0;
+   for(const m of [parts,heads,shirts,shade])m.count=0;
    for(const p of r.walkers){
      if(shade.count>=capacity)break;
-     walkerPose(p,limb);
-     ob.position.set(p.x,p.base+.01,p.z);ob.scale.set(.32,1,.28);ob.rotation.set(0,0,0);ob.updateMatrix();
+     facing=p.head;walkerPose(p,limb);
+     ob.position.set(p.x,p.base+.01,p.z);ob.scale.set(.32,1,.28+.56*p.fall);ob.rotation.set(0,-p.head,0);ob.updateMatrix();
      shade.setMatrixAt(shade.count++,ob.matrix)
    }
-   if(parts.count){
-     parts.instanceMatrix.needsUpdate=parts.instanceColor.needsUpdate=shade.instanceMatrix.needsUpdate=true
+   for(const m of [parts,heads,shirts,shade])if(m.count){
+     m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true
    }
+ }
+}
+function spikeTrap(root){
+ const unit=new T.Group();root.add(unit);unit.name='Road spikes';
+ const band=new T.Mesh(new T.BoxGeometry(2,.065,.51),new T.MeshStandardMaterial({color:0x1d232d}));
+ const spikes=new T.InstancedMesh(new T.ConeGeometry(.047,.23,7),new T.MeshStandardMaterial({color:0xe9eff5,metalness:.71,roughness:.26}),110);
+ const marks=new T.InstancedMesh(new T.BoxGeometry(.36,.075,.53),new T.MeshBasicMaterial({color:0xffae19}),38);
+ const ob=new T.Object3D();unit.add(band,spikes,marks);spikes.frustumCulled=marks.frustumCulled=false;
+ let last;
+ return a=>{
+   unit.visible=!!a;if(!a||last===a)return;last=a;
+   unit.position.set(a.x,altitude(a.x,a.z)+.066,a.z);unit.rotation.y=-Math.atan2(a.rz,a.rx);
+   band.scale.x=a.width;spikes.count=marks.count=0;
+   for(let x=-a.width+.12;x<a.width;x+=.2){
+     ob.position.set(x,.137,0);ob.rotation.z=.23;ob.updateMatrix();spikes.setMatrixAt(spikes.count++,ob.matrix);
+     if(spikes.count%4===0){
+       ob.position.y=.008;ob.rotation.z=0;ob.updateMatrix();marks.setMatrixAt(marks.count++,ob.matrix)
+     }
+   }
+   marks.instanceMatrix.needsUpdate=spikes.instanceMatrix.needsUpdate=true
  }
 }
 function buildTraps(root,data,box){
@@ -602,7 +635,8 @@ function cityFleet(root){
  }
  const shade=blocks(new T.MeshBasicMaterial({color:0x101626,transparent:true,opacity:.59,depthWrite:false}),68);
  const stop=blocks(new T.MeshBasicMaterial({color:0xff1616}),136);
- const lightMeshes=[red,blue,coldRed,coldBlue,shade,stop];
+ const armor=blocks(new T.MeshStandardMaterial({color:0x27323c,metalness:.68,roughness:.37}),64);
+ const lightMeshes=[red,blue,coldRed,coldBlue,shade,stop,armor];
  const block=(b,o,x,y,z,w,h,d)=>{
    const sn=Math.sin(o.head),cs=Math.cos(o.head),X=o.px+x*cs-z*sn,Z=o.pz+x*sn+z*cs;
    tmp.position.set(X,altitude(X,Z)+y,Z);tmp.scale.set(w,h,d);
@@ -624,6 +658,14 @@ function cityFleet(root){
      block(shade,a,0,.042,0,1.87,.012,s[8]*1.76);
      if(a.brake&&!a.dents?.[2])for(const d of [-1,1])block(stop,a,d*.57,s[10]*.78,s[8]+.06,.39,.066,.044);
      if(a.law||a.watch){
+       if(a.armored){
+         const front=-s[8]-.11+.41*(a.dents?.[0]||0);
+         for(const d of [-1,1]){
+           block(armor,a,.997*d,.53,0,.112,.53,1.98);
+           block(armor,a,.51*d,.51,front,.125,.712,.136)
+         }
+         for(const y of [.29,.64])block(armor,a,0,y,front,1.86,.105,.15)
+       }
        block(a.law?red:coldRed,a,-.24,s[11]+.066,0,.48,.116,.22);block(a.law?blue:coldBlue,a,.24,s[11]+.066,0,.48,.116,.22)
      }
    }

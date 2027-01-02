@@ -28,20 +28,43 @@ function buildWorld(root,tr,index){
  const L=tr.L,r=randomSource(440+index),dusk=tr.biome===1;
  const solid=(color,opt)=>new T.MeshBasicMaterial({color,side:T.DoubleSide,...opt});
  const add=(g,m)=>{let mesh=new T.Mesh(g,m);root.add(mesh);return mesh};
+ const railBatches=[];
  const quadBatch=()=>{
-   let pos=[],uv=[],cols=[],idx=[];
+   let pos=[],uv=[],cols=[],idx=[],rails=[];
    return {quad(a,b,c,d,col,low=0,high=1,left=0,right=1){
     const l=pos.length/3,co=new T.Color(col);
+    if(a.rail)for(const point of [a,b,c,d])if(point.rail)rails.push([l+[a,b,c,d].indexOf(point),...point.rail]);
     pos.push(...a,...b,...c,...d);uv.push(left,low,right,low,right,high,left,high);
     for(let i=0;i<4;i++)cols.push(co.r,co.g,co.b);
     idx.push(l,l+1,l+2,l,l+2,l+3);
    },finish(m){
      const g=new T.BufferGeometry();
      for(const [name,arr,k] of [['position',pos,3],['uv',uv,2],['color',cols,3]])g.setAttribute(name,new T.Float32BufferAttribute(arr,k));
+     if(rails.length)railBatches.push({rails,attr:g.attributes.position});
      g.setIndex(idx);m.vertexColors=true;return add(g,m)
    }}
  }
- const p=(s,x,y)=>{const a=tr.at(s,x);return [a.x,y,a.z]};
+ let guard=false;
+ const p=(s,x,y)=>{
+   const a=tr.at(s,x),out=[a.x,y,a.z];
+   if(guard&&Math.abs(x)>11.25)out.rail=[s,Math.sign(x),a.x,y,a.z,a.rx,a.rz];
+   return out
+ };
+ let railStamp='';
+ root.userData.bendRails=(r,yaw,inside)=>{
+   const wear=r&&updateGuards(r,yaw,inside);
+   const stamp=wear?.marks.map(m=>[m.side,m.s,m.depth,Math.min(.12,r.time-m.time)].join('/')).join('|')||'';
+   if(stamp===railStamp)return;
+   railStamp=stamp;
+   for(const {rails,attr} of railBatches){
+     for(const [i,s,side,x,y,z,rx,rz] of rails){
+       const depth=stamp?railDepth(r,side,s):0;
+       const bend=depth*(1-.79*clamp((y-.85)/3.2,0,1));
+       attr.setXYZ(i,x+rx*side*bend,y-Math.min(.22,y*.21)*depth,z+rz*side*bend)
+     }
+     attr.needsUpdate=true
+   }
+ };
  buildWeather(root,tr);
  const coat=roadLight(root,tr);
  const surface=quadBatch(),paint=quadBatch(),signs=quadBatch(),red=quadBatch(),green=quadBatch(),fence=quadBatch();
@@ -61,6 +84,7 @@ function buildWorld(root,tr,index){
      strip(paint,a,b,d*7.68,d*8.62,.038,.007,i%2?0xfcf7e9:0xe5242e);
      strip(paint,a,b,d*8.62,d*8.77,.01,.004,0xf3eeed);
      strip(paint,a,b,d*11.2,d*11.86,.003,.003,0x35402c);
+     guard=true;
      for(const [y1,y2,col] of [[0,.22,0x3c4652],[.22,.37,0x7d8690],[.37,.48,0xb6c1c4],[.48,.61,0x414951],[.61,.76,0x919ba6],[.76,.88,0xe0e4ea]])wall(paint,a,b,d*11.83,y1,y2,col);
      wall(fence,a,b,d*11.95,.89,3.98,0xffffff,1);
      if(i%2===0){
@@ -72,6 +96,7 @@ function buildWorld(root,tr,index){
        let batch=i%24<11?red:signs;
        batch.quad(p(a,d*11.76,.05),p(b,d*11.76,.05),p(b,d*11.76,1.05),p(a,d*11.76,1.05),0xffffff,0,1,d<0?i%4/4:1-i%4/4,d<0?(i%4+1)/4:1-(i%4+1)/4)
      }
+     guard=false;
    }
  }
  for(let i=0;i<8;i++){
@@ -448,7 +473,7 @@ class View {
    }
  }
  render(){
-   filmClock.value=this.world.userData.time.value;
+   filmClock.value=this.driving?this.world.userData.time.value:(globalThis.performance?.now()??Date.now())*.001;
    const c=this.cam,p=this.hero.position;
    c.updateProjectionMatrix();
    this.world.userData.forest(c.position.x,c.position.z,this.quality,c,this.driving&&this.cameraMode==='seat');
@@ -483,10 +508,16 @@ class View {
    this.renderer.render(this.root,c);shadow.autoUpdate=true
  }
  menu(angle=0){
+   if(this.driving||this.previewLook!==this.look||this.angle!==angle||this.previewScene!==this.world){
+     this.sunTick=null;this.refreshed=Infinity;
+     this.previewLook=this.look;this.previewScene=this.world
+   }
+   this.world.userData.bendRails(null);
+   if(this.hero.userData.damageKey)dentMesh(this.hero,{id:this.id,dents:[0,0,0,0]});
    this.driving=false;this.cam.near=.075;this.quality=1;this.angle=angle;this.rivals.forEach(m=>m.visible=false);
    this.key.intensity=1.48;this.root.fog.density=this.tr.fog;
    this.world.userData.projectors.lightPower.value.set(0,0);
-   this.world.userData.advance(0,null,null);
+   this.world.userData.advance((globalThis.performance?.now()??Date.now())*.001,null,null,this.previewBudget||1);
    this.hero.userData.lamp.emissiveIntensity=this.hero.userData.fogLamp.emissiveIntensity=0;this.bank(this.hero,0);for(let wheel of this.hero.userData.wheels)wheel.rotation.set(0,0,0);
    this.size();
    const c=this.cam,a=c.aspect,portrait=a<1,ang=.94+angle;
@@ -521,7 +552,7 @@ class View {
    const inside=high==='seat';
    r.bots.forEach((b,i)=>{
      let m=this.rivals[i],delta=wrap(b.s-r.s+tr.L/2,tr.L)-tr.L/2;
-     m.visible=!b.finish&&!b.dnf&&delta>(inside?-180:-30)&&delta<295;
+     m.visible=!b.finish&&!b.dnf&&delta>(inside||this.orbit?-180:-30)&&delta<295;
      if(!m.visible)return;
      this.pose(m,b.s,b.x,b.remote?-b.angle:-(b.bodyTurn||0)*.012-(b.drift||0));
      m.userData.puff?.(r.time,b);m.userData.brake.emissiveIntensity=b.brake?5:.45;
@@ -534,8 +565,10 @@ class View {
    });
    const speed=r.v/90+(r.boosting?.39:0),portrait=c.aspect<1,far=high||portrait;
    const dist=(far?(high?10.3:8.8):6.25)+.38*speed;
-   const yaw=r.head+r.slip*.33,noise=r.impact*.045+(Math.abs(r.x)>7.55?.018*speed:.003*speed);
+   const yaw=r.head+r.slip*.33+(inside?0:this.orbit||0),noise=r.impact*.045+(Math.abs(r.x)>7.55?.018*speed:.003*speed);
    const bob=Math.sin(r.time*37)*.31+Math.sin(r.time*23)*.18;
+   this.world.userData.bendRails(r,yaw,inside);
+   if(gridWear.has(r)||car.userData.damageKey)dentMesh(car,{id:r.id,dents:gridWear.get(r)?.body||[0,0,0,0]});
    c.clearViewOffset();c.near=.075;
    if(inside){
      const y=cockpits[r.id][0]+noise*bob*.51;
@@ -549,6 +582,16 @@ class View {
    c.position.set(p.x-dist*Math.sin(yaw),(far?3.5:2.3)+noise*bob,p.z+dist*Math.cos(yaw));
    c.rotation.order='YXZ';
    c.rotation.set(far?-.203:-.173,-yaw,-r.steer*speed*.025+noise*Math.sin(r.time*31)*.09);
+   if(this.orbit){
+     c.lookAt(p.x,.55,p.z);
+     // Keep a fence behind the camera's near plane on the outer side
+     // of a parked car. Allow room for the full car at oblique angles.
+     const side=-Math.sin(yaw+tr.at(r.s).yaw);
+     if(Math.abs(r.x+dist*side)>11.22){
+       const gap=(11.22-Math.sign(side)*r.x)/Math.abs(side);
+       c.near=clamp(dist-gap+.28,.075,dist-1.42-1.42*Math.abs(Math.cos(yaw-r.head)))
+     }
+   }
    this.render()
  }
 }

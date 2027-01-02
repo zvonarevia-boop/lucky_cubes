@@ -131,6 +131,15 @@ function coastLite(v,r,brake,high){
      if(d< -size||d>range||Math.abs((b.x-x)*cs+(b.z-z)*sn)>Math.max(1,d)*maxSlope+size)return;
      items.push({b,d,kind})
    };
+   if(r.strip){
+     const a=r.strip;
+     for(let q=-a.width;q<a.width;q+=.32){
+       const x=a.x+q*a.rx,z=a.z+q*a.rz,pt=at(x,z,altitude(x,z)+.07);
+       if(pt[3]<.8||pt[3]>205)continue;
+       const [u,v,k]=pt;c.fillStyle=Math.floor(q*3)%2?'#ffb127':'#202736';c.fillRect(u-.2*k,v-.046*k,.42*k,.1*k);
+       polygon(c,[u-.068*k,v,u+.068*k,v,u+.037*k,v-k*.27],'#e6effc')
+     }
+   }
    for(const p of r.walkers)queue(p,11,.8);
    for(const a of data.cameras)queue(a,12,1);
    for(const b of data.houses)queue(b,0,52);
@@ -157,7 +166,7 @@ function coastLite(v,r,brake,high){
        if(d<.72)continue;
        c.save();c.fillStyle='#11172178';c.beginPath();c.ellipse(X,Y,k*.32,k*.084,0,0,tau);c.fill();
        c.lineCap='round';
-       const segments=[];
+       c.globalAlpha*=b.fade??1;const segments=[];
        walkerPose(b,(a,t,rad,col)=>{
          const l=at(a[0],a[2],a[1]),m=at(t[0],t[2],t[1]);
          segments.push([l,m,rad,col])
@@ -196,8 +205,11 @@ function coastLite(v,r,brake,high){
      }
      const fallen=r.fallen.get(b.uid);
      if(fallen){
-       const f=clamp((r.time-fallen.time)/.77,0,1);
-       c.save();c.translate(X,Y);c.rotate((Math.sin(fallen.dir-yaw)>0?1:-1)*1.555*f*f);c.translate(-X,-Y)
+       const pose=fallPose(b,fallen,r.time),q=at(pose.x,pose.z,pose.y);
+       if(q[3]<.45)continue;
+       const across=Math.sin(pose.dir-yaw)*Math.sin(pose.angle),up=Math.cos(pose.angle);
+       c.save();c.translate(q[0],q[1]);c.rotate(Math.atan2(across,up));
+       c.scale(q[2]/k,q[2]/k*Math.max(.089,Math.hypot(across,up)));c.translate(-X,-Y)
      }
      if(kind===0){
        const side=(a,t,u,vv,dark)=>{
@@ -263,7 +275,7 @@ function coastLite(v,r,brake,high){
      sun.addColorStop(0,'#ffffff');sun.addColorStop(1,'#0e1a36');c.fillStyle=sun;c.fillRect(0,0,w,h);c.restore()
    }
  };
- const yaw=r.head+(inside?0:r.slip*.63);
+ const yaw=r.head+(inside?0:r.slip*.63+(v.orbit||0));
  v.nosTime=r.time;
  render(w,h,inside?1.14:far?3.7:2.39,inside?0:far?10.3:6.42,yaw,false);
  if(inside){
@@ -273,6 +285,7 @@ function coastLite(v,r,brake,high){
    }
    return
  }
+ if(v.orbit){v.inspect(r,far);return}
  const img=v.sprites.hero,b=Math.min(w*.67,h*(far?.34:.49)),bh=img.height*b/img.width;
  r.portTag=[.5,.85-bh/h,6];
  const d=1.44*b,shade=v.contacts.hero.image;
@@ -346,6 +359,10 @@ function liteVehicle(c,a,at,x,z,time){
    face(end>0?a.brake?'#ff3e1a':'#ae2133':'#ffffde',P(W*.47*d,B*.69,l),P(W*.47*d,B*.821,l),P(W*.924*d,B*.849,l),P(W*.924*d,B*.706,l));
    const u=P(s,.32,d*m[12]);c.fillStyle='#10161d';c.beginPath();c.ellipse(u[0],u[1],.264*u[2],.362*u[2],0,0,tau);c.fill();
    c.fillStyle='#77818b';c.beginPath();c.arc(u[0],u[1],.131*u[2],0,tau);c.fill();
+   if(a.armored){
+     face('#2d3b49',P(s,.25,0),P(s,.76,0),P(s,.76,d),P(s,.25,d));
+     face('#252d3b',P(-W,.24,l),P(-W,.47,l),P(W,.47,l),P(W,.24,l))
+   }
    if(police){
      const b=P(d*.245,H+.053,0),q=b[2],lit=(Math.floor(time*7)%2?1:-1)===d;
      c.fillStyle=d<0?'#ff1635':'#339cff';c.fillRect(b[0]-q*.23,b[1]-.12*q,.46*q,.155*q);
@@ -362,14 +379,17 @@ function liteDent(c,img,b,h,D){
  let cached=foldedBody.get(img);
  if(cached?.hash!==hash){
    const [front,right,rear,left]=D,w=img.width,hi=img.height,layer=canvas(w,hi);
-   for(let j=0;j<w;j+=2){
+   // Light dents move the silhouette by only a few pixels. Limit the
+   // number of source copies on browsers without GPU-backed bitmaps.
+   const step=Math.max(2,Math.ceil(w/(42+318*Math.max(...D))));
+   for(let j=0;j<w;j+=step){
      const u=j/w,t=(u-.5)*2,side=t>0?right:left;
      const fold=.5+.5*Math.sin(19*t+2*Math.sin(11*t));
      const hit=side*Math.pow(Math.abs(t),3),trunk=rear*Math.exp(-t*t*3);
      const dent=hit*(.093+.021*fold),x=j-Math.sign(t)*w*dent;
      const top=hi*(front*.119*(1-.65*t*t)+.079*dent+.026*trunk*fold);
      const bottom=hi*(1-trunk*(.185+fold*.031)-hit*.049);
-     layer.drawImage(img,j,0,2,hi,x,top,2.9,bottom-top);
+     layer.drawImage(img,j,0,step,hi,x,top,step+.9,bottom-top);
    }
    layer.globalCompositeOperation='source-atop';
    const mark=(x,y,k,q)=>{

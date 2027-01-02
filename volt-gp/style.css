@@ -497,3 +497,9 @@ header nav{gap:clamp(.65em,1.3vw,2em)}
  #carInfo.street h1{font-size:min(7vw,4.2vh)}
  #stops button{font-size:.78em}
 }
+
+#hud:not(.inside){cursor:grab}
+#hud.looking{cursor:grabbing}
+#view.switching{opacity:.42}
+#menu #pit[hidden],#menu .info[hidden],#menu #catalogs[hidden],#overlay[hidden]{display:none!important}
+#partsList{overflow-wrap:anywhere;contain:paint}

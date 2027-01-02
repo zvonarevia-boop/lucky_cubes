@@ -243,7 +243,14 @@ class Race {
        // Don't apply the same hit twice when pre-impact poses arrive late.
        b.push={at:this.time,v:b.v,dx:b.dx,ds:b.v*Math.cos(b.angle)/B.scale}
      }
-     if(a===this)this.impact=Math.max(this.impact,clamp(approach*.009,0,.4))
+     if(a===this){
+       this.impact=Math.max(this.impact,clamp(approach*.009,0,.4));
+       if(approach>12){
+         const front=nx*A.fx+nz*A.fz,side=nz*A.fx-nx*A.fz;
+         const i=Math.abs(front)>Math.abs(side)?front>0?0:2:side>0?1:3;
+         lightDent(this,i,Math.min(.034,(approach-10)*.00085))
+       }
+     }
    }
    if(a===this&&!b.remote){
      b.avoidUntil=this.time+.66;
@@ -283,10 +290,12 @@ class Race {
      this.x=sign*10.55;
      if(!this.wall||this.wall.sign!==sign){
        const normal=Math.max(0,sign*this.dx),along=this.v*Math.cos(this.head+at.yaw+this.slip);
+       markGuard(this,sign,normal);
+       const strong=normal>=8&&this.v>=95/3.6;
        this.impact=Math.max(this.impact,Math.min(.48,normal*.015));
-       this.v=Math.min(this.v,Math.hypot(along*.975,normal*.22))
-       this.wall={sign,at:this.time,angle:Math.atan2(-sign*Math.max(.45,normal*.19),Math.max(2,Math.abs(along)))};
-       this.shove=-sign*Math.min(3.2,normal*.17);
+       this.v=Math.min(this.v,Math.hypot(along*.975,normal*(strong?.14:.068)))
+       this.wall={sign,at:this.time,angle:Math.atan2(-sign*Math.max(.15,normal*(strong?.12:.062)),Math.max(2,Math.abs(along)))};
+       this.shove=-sign*Math.min(2.6,normal*(strong?.15:.07));
        this.spin=this.slip=0
      }
      this.dx=0
@@ -459,4 +468,48 @@ class Race {
  standings(){
    return [this,...this.bots].sort((a,b)=>Number(!!a.dnf)-Number(!!b.dnf)||(a.finish||Infinity)-(b.finish||Infinity)||b.s-a.s||Number(b===this?this.host:!this.host)-Number(a===this?this.host:!this.host))
  }
+}
+
+// Cosmetic collision state belongs to this grid only, never to the garage
+// or a serialized checkpoint. Use circular distance at the start line.
+const gridWear=new WeakMap();
+function gridDamage(r){
+ let state=gridWear.get(r);
+ if(!state)gridWear.set(r,state={marks:[],body:[0,0,0,0]});
+ return state
+}
+function lightDent(r,i,amount){
+ const body=gridDamage(r).body;body[i]=Math.max(body[i],amount)
+}
+function markGuard(r,side,speed){
+ if(r.v<95/3.6||speed<8)return;
+ const state=gridDamage(r);
+ const depth=clamp(.27+(speed-8)*.04,.27,1.58);
+ const prior=state.marks.find(a=>a.side===side&&Math.abs(railGap(r.s,a,r.tr.L))<3);
+ if(prior){prior.depth=Math.max(prior.depth,depth);prior.time=r.time}
+ else state.marks.push({s:r.s,side,depth,time:r.time});
+ const i=Math.abs(Math.sin(r.angle))>.62?0:side>0?1:3;
+ lightDent(r,i,.026*depth)
+}
+function railGap(s,m,L){return wrap(s-m.s+L*.5,L)-L*.5}
+function updateGuards(r,yaw,inside=false){
+ const wear=gridWear.get(r);if(!wear)return;
+ const q=r.tr.at(r.s,r.x),sn=Math.sin(yaw),cs=Math.cos(yaw);
+ for(let i=wear.marks.length-1;i>=0;i--){
+   const a=wear.marks[i],gap=Math.abs(railGap(r.s,a,r.tr.L));
+   if(gap<14||r.time-a.time<.38)continue;
+   const point=r.tr.at(a.s,11.9*a.side),dx=point.x-q.x,dz=point.z-q.z;
+   const forward=dx*sn-dz*cs+10;
+   if(gap>320||(!inside||gap>165)&&(forward< -8||Math.abs(dx*cs+dz*sn)>Math.max(0,forward)*1.48+12))wear.marks.splice(i,1)
+ }
+ return wear
+}
+function railDepth(r,side,s){
+ let offset=0;
+ for(const mark of gridWear.get(r)?.marks||[]){
+   if(mark.side!==side)continue;
+   const d=Math.abs(railGap(s,mark,r.tr.L));
+   if(d<8.5)offset=Math.max(offset,mark.depth*(1-(d/8.5)**1.4)**2*Math.min(1,.33+Math.max(0,r.time-mark.time)*6.7))
+ }
+ return offset
 }

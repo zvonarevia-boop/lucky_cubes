@@ -297,6 +297,6 @@ function buildHazards(root,tr,coat){
  detail.layers.set(1);root.add(detail)
 }
 function weatherFX(r){
- // Only the impact flash belongs to the HUD.
- $('fx').style.boxShadow=r.impact>.5?'inset 0 0 '+Math.round(r.impact*40)+'px #ff493db0':'none'
+ // Keep the HUD flash on the circuit only.
+ $('fx').style.boxShadow=!r.free&&r.impact>.5?'inset 0 0 '+Math.round(r.impact*40)+'px #ff493db0':'none'
 }

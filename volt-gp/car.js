@@ -75,8 +75,8 @@ function interference(m,kind,offset){
      '#include <begin_vertex>\nfilmP=position; filmN=normalMatrix*normal;');
    shader.fragmentShader=varying+'uniform float uFilmTime,uFilmKind,uFilmOffset;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
       vec3 filmNormal=normalize(filmN);
-      float ph=filmP.z*1.41+filmP.x*.43+(1.-abs(dot(filmNormal,normalize(vViewPosition))))*2.85
-              +filmNormal.x*.81+uFilmOffset+1.5*sin(uFilmTime*.83);
+      float ph=filmP.z*1.41+filmP.x*.43+(1.-abs(dot(filmNormal,normalize(vViewPosition))))*1.78
+              +filmNormal.x*.48+uFilmOffset+.65*sin(uFilmTime*.61);
       float k=.5+.5*sin(ph),l=.5+.5*cos(ph+.68);
       vec3 pigment=.035+.965*pow(max(vec3(0.),.5+.5*cos(ph+vec3(0.,-2.0944,2.0944))),vec3(1.62));
       if(uFilmKind>1.5)pigment=vec3(.22+.73*k,.032+.23*l,.89+.105*l);

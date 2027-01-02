@@ -274,7 +274,7 @@ function showPowerUnit(id,level,side,part='motor',p={}){
  const local=()=>{if(request===engineJob&&dialog==='motor')draw(partPortrait(part,id,level,angle,842,parts))};
  try{
    if(typeof OffscreenCanvas==='undefined'||typeof Worker==='undefined'){local();return}
-   engineWorker??=new Worker('paint-worker.js?v=20'+(globalThis.portEdition?'&edition=1':''));
+   engineWorker??=new Worker('paint-worker.js?v=22'+(globalThis.portEdition?'&edition=1':''));
    const worker=engineWorker;
    worker.onmessage=({data})=>{
      if(data.request===request)draw(data.bitmap);else data.bitmap.close()
